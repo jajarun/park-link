@@ -310,6 +310,46 @@ func TestExport_ProducesCSV(t *testing.T) {
 	}
 }
 
+func TestExportNotCappedAt100(t *testing.T) {
+	svc, repo, _, _ := newService(t)
+	ctx := context.Background()
+
+	const n = 110
+	for i := 1; i <= n; i++ {
+		rec := billing.BillingRecord{
+			BookingID:            uint(i),
+			RenterUserID:         1,
+			OwnerUserID:          2,
+			RenterPayableCents:   100,
+			OwnerReceivableCents: 100,
+			AmountCents:          100,
+			Period:               "2026-06",
+		}
+		if err := repo.Create(&rec); err != nil {
+			t.Fatalf("Create record %d: %v", i, err)
+		}
+	}
+
+	out, err := svc.ListByPeriod("2026-06")
+	if err != nil {
+		t.Fatalf("ListByPeriod: %v", err)
+	}
+	if len(out) <= 100 {
+		t.Errorf("ListByPeriod returned %d records, want > 100 (cap was not lifted)", len(out))
+	}
+
+	data, _, err := svc.Export(ctx, 1, "2026-06")
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	// Count newline-terminated rows (header + data rows).
+	rowCount := strings.Count(string(data), "\n")
+	wantRows := len(out) + 1 // header + N data rows
+	if rowCount != wantRows {
+		t.Errorf("CSV has %d newline-terminated rows, want %d (header + %d data rows)", rowCount, wantRows, len(out))
+	}
+}
+
 // --- audit log test ---
 
 // fakeAuditLogger records calls to Log.

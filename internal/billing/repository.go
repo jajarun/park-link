@@ -60,13 +60,17 @@ func (r *BillingRepository) ListByRenter(renterUserID uint, period string, limit
 }
 
 // ListByPeriod returns all billing records for the given period (required).
+// No upper cap is applied; limit <= 0 means unbounded (suitable for admin/export).
 func (r *BillingRepository) ListByPeriod(period string, limit int) ([]BillingRecord, error) {
 	var out []BillingRecord
-	q := r.db.Order("id DESC").Limit(clampLimit(limit))
-	if period != "" {
-		q = q.Where("period = ?", period)
+	tx := r.db.Order("id DESC")
+	if limit > 0 {
+		tx = tx.Limit(limit)
 	}
-	return out, q.Find(&out).Error
+	if period != "" {
+		tx = tx.Where("period = ?", period)
+	}
+	return out, tx.Find(&out).Error
 }
 
 // MonthlySummary aggregates counts and totals for the given period.
