@@ -1,8 +1,9 @@
 import { Routes, Route } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
-import { RequireAuth } from './auth/ProtectedRoute'
+import { RequireAuth, RequireAdmin } from './auth/ProtectedRoute'
 import LoginPage from './pages/LoginPage'
 import AppShell from './layout/AppShell'
+import AdminShell from './layout/AdminShell'
 import HomePage from './pages/home/HomePage'
 import MePage from './pages/me/MePage'
 import VehiclesPage from './pages/me/VehiclesPage'
@@ -17,12 +18,17 @@ import MySpotsPage from './pages/owner/MySpotsPage'
 import SubmitClaimPage from './pages/owner/SubmitClaimPage'
 import MyClaimsPage from './pages/owner/MyClaimsPage'
 import VisitorLinksPage from './pages/owner/VisitorLinksPage'
+import VisitorPublicPage from './pages/visitor/VisitorPublicPage'
+import VisitorPassPage from './pages/visitor/VisitorPassPage'
+import AdminDashboardPage from './pages/admin/AdminDashboardPage'
 
 export default function App() {
   return (
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/visitor/:token" element={<VisitorPublicPage />} />
+        <Route path="/visitor/passes/:passCode" element={<VisitorPassPage />} />
         <Route element={<RequireAuth />}>
           <Route element={<AppShell />}>
             <Route path="/" element={<HomePage />} />
@@ -39,6 +45,19 @@ export default function App() {
             <Route path="/owner/spots/:id/visitor-links" element={<VisitorLinksPage />} />
             <Route path="/owner/claims/new" element={<SubmitClaimPage />} />
             <Route path="/owner/claims" element={<MyClaimsPage />} />
+          </Route>
+        </Route>
+        <Route element={<RequireAdmin />}>
+          <Route element={<AdminShell />}>
+            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="/admin/users" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/spots" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/claims" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/bookings" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/passes" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/billing" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/disputes" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/audit" element={<div className="p-4">占位</div>} />
           </Route>
         </Route>
       </Routes>
