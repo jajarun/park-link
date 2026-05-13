@@ -26,6 +26,9 @@ import AdminSpotsPage from './pages/admin/AdminSpotsPage'
 import AdminClaimsPage from './pages/admin/AdminClaimsPage'
 import AdminBookingsPage from './pages/admin/AdminBookingsPage'
 import AdminPassScannerPage from './pages/admin/AdminPassScannerPage'
+import AdminBillingPage from './pages/admin/AdminBillingPage'
+import AdminDisputesPage from './pages/admin/AdminDisputesPage'
+import AdminAuditPage from './pages/admin/AdminAuditPage'
 
 export default function App() {
   return (
@@ -60,9 +63,9 @@ export default function App() {
             <Route path="/admin/claims" element={<AdminClaimsPage />} />
             <Route path="/admin/bookings" element={<AdminBookingsPage />} />
             <Route path="/admin/passes" element={<AdminPassScannerPage />} />
-            <Route path="/admin/billing" element={<div className="p-4">占位</div>} />
-            <Route path="/admin/disputes" element={<div className="p-4">占位</div>} />
-            <Route path="/admin/audit" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/billing" element={<AdminBillingPage />} />
+            <Route path="/admin/disputes" element={<AdminDisputesPage />} />
+            <Route path="/admin/audit" element={<AdminAuditPage />} />
           </Route>
         </Route>
       </Routes>
