@@ -2,3 +2,8 @@
 bin/
 .env
 *.log
+web/node_modules/
+web/dist/
+web/tsconfig*.tsbuildinfo
+web/vite.config.js
+web/vite.config.d.ts
