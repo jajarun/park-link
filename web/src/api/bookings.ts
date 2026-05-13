@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { BookingView, BookingWithPass, PassView } from './types'
+import type { BookingView, BookingWithPass } from './types'
 
 export const createBooking = (body: { spot_id: number; vehicle_id: number; start: string; end: string }) =>
   apiFetch<BookingWithPass>('/api/bookings', { method: 'POST', body })
@@ -23,7 +23,7 @@ export const adminSearchBookings = (status?: string, spot_id?: number) =>
   apiFetch<BookingView[]>('/api/admin/bookings', { query: { status, spot_id } })
 
 export const adminGetPass = (passCode: string) =>
-  apiFetch<PassView>(`/api/admin/passes/${passCode}`)
+  apiFetch<BookingWithPass>(`/api/admin/passes/${passCode}`)
 
 export const adminEnter = (passCode: string) =>
   apiFetch<BookingWithPass>(`/api/admin/passes/${passCode}/enter`, { method: 'POST' })
