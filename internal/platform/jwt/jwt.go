@@ -2,6 +2,7 @@ package jwt
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -39,9 +40,9 @@ func (m *Manager) Parse(token string) (uint, error) {
 	if err != nil {
 		return 0, err
 	}
-	var id uint
-	if _, err := fmt.Sscanf(claims.Subject, "%d", &id); err != nil || id == 0 {
+	id64, err := strconv.ParseUint(claims.Subject, 10, 64)
+	if err != nil || id64 == 0 {
 		return 0, fmt.Errorf("invalid subject %q", claims.Subject)
 	}
-	return id, nil
+	return uint(id64), nil
 }

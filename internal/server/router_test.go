@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
 	"github.com/majh/park-link/internal/platform/middleware"
@@ -19,16 +20,22 @@ import (
 	"github.com/majh/park-link/internal/user"
 )
 
-func newTestServer(t *testing.T) (*gin.Engine, *user.Service) {
+func newTestServer(t *testing.T) (*gin.Engine, *user.Service, *gorm.DB) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := testsupport.NewDB(t)
 	userRepo := user.NewUserRepository(db)
 	jm := pjwt.NewManager("test-secret", time.Hour)
 	svc := user.NewService(userRepo, user.NewVehicleRepository(db), wechat.NewStubClient(), jm, 100)
-	finder := func(id uint) (middleware.AuthUser, error) { return userRepo.FindByID(id) }
+	finder := func(id uint) (middleware.AuthUser, error) {
+		u, err := userRepo.FindByID(id)
+		if u == nil {
+			return nil, err
+		}
+		return u, err
+	}
 	auth := middleware.NewAuth(jm, finder)
-	return server.New(server.Deps{Auth: auth, UserHandler: user.NewHandler(svc, auth)}), svc
+	return server.New(server.Deps{Auth: auth, UserHandler: user.NewHandler(svc, auth)}), svc, db
 }
 
 func doJSON(t *testing.T, r http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
@@ -68,7 +75,7 @@ func loginAs(t *testing.T, r http.Handler, code string) (token string, userID ui
 }
 
 func TestHealthz(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _, _ := newTestServer(t)
 	w := doJSON(t, r, http.MethodGet, "/healthz", "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
@@ -76,7 +83,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestLoginThenGetMe(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _, _ := newTestServer(t)
 	token, _ := loginAs(t, r, "alice")
 	w := doJSON(t, r, http.MethodGet, "/api/me", token, nil)
 	if w.Code != http.StatusOK {
@@ -89,7 +96,7 @@ func TestLoginThenGetMe(t *testing.T) {
 }
 
 func TestVehicleEndpoints(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _, _ := newTestServer(t)
 	token, _ := loginAs(t, r, "bob")
 	w := doJSON(t, r, http.MethodPost, "/api/me/vehicles", token, map[string]string{"plate_no": "京A11111"})
 	if w.Code != http.StatusCreated {
@@ -119,7 +126,7 @@ func TestVehicleEndpoints(t *testing.T) {
 }
 
 func TestAdminGuardNonAdmin(t *testing.T) {
-	r, _ := newTestServer(t)
+	r, _, _ := newTestServer(t)
 	token, _ := loginAs(t, r, "carl")
 	w := doJSON(t, r, http.MethodGet, "/api/admin/users", token, nil)
 	if w.Code != http.StatusForbidden {
@@ -128,7 +135,7 @@ func TestAdminGuardNonAdmin(t *testing.T) {
 }
 
 func TestAdminUserManagement(t *testing.T) {
-	r, svc := newTestServer(t)
+	r, svc, _ := newTestServer(t)
 	if err := svc.EnsureAdmin("stub-openid-admin"); err != nil {
 		t.Fatalf("ensure admin: %v", err)
 	}
@@ -150,5 +157,27 @@ func TestAdminUserManagement(t *testing.T) {
 	w = doJSON(t, r, http.MethodGet, "/api/admin/users?q=", adminToken, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("search users: status %d", w.Code)
+	}
+}
+
+func TestStaleTokenReturns401(t *testing.T) {
+	r, _, db := newTestServer(t)
+	token, id := loginAs(t, r, "stale-user")
+
+	// Verify the token works before deletion.
+	w := doJSON(t, r, http.MethodGet, "/api/me", token, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("pre-delete /api/me: status %d body %s", w.Code, w.Body.String())
+	}
+
+	// Delete the user row to simulate a stale JWT.
+	if err := db.Exec("DELETE FROM users WHERE id = ?", id).Error; err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
+
+	// The token is still valid JWT-wise, but the user no longer exists — must be 401.
+	w = doJSON(t, r, http.MethodGet, "/api/me", token, nil)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("stale token: expected 401 got %d body %s", w.Code, w.Body.String())
 	}
 }

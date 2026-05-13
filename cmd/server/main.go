@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/gin-gonic/gin"
 	"github.com/majh/park-link/internal/platform/config"
 	"github.com/majh/park-link/internal/platform/database"
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
@@ -41,6 +42,8 @@ func main() {
 	}
 	_ = notify.NewLogNotifier(logger) // wired into services in later plans
 
+	gin.SetMode(gin.ReleaseMode)
+
 	jm := pjwt.NewManager(cfg.JWTSecret, cfg.JWTTTL)
 	userRepo := user.NewUserRepository(db)
 	userSvc := user.NewService(userRepo, user.NewVehicleRepository(db), wc, jm, 100)
@@ -50,7 +53,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	finder := func(id uint) (middleware.AuthUser, error) { return userRepo.FindByID(id) }
+	finder := func(id uint) (middleware.AuthUser, error) {
+		u, err := userRepo.FindByID(id)
+		if u == nil {
+			return nil, err
+		}
+		return u, err
+	}
 	auth := middleware.NewAuth(jm, finder)
 	engine := server.New(server.Deps{Auth: auth, UserHandler: user.NewHandler(userSvc, auth)})
 
