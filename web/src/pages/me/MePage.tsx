@@ -8,6 +8,11 @@ const menuItems = [
   { to: '/me/credit', label: '信用分', icon: '⭐', desc: '查看信用历史' },
 ]
 
+const ownerMenuItems = [
+  { to: '/owner/spots', label: '我的车位', icon: '🅿️', desc: '管理认领车位与规则' },
+  { to: '/owner/claims', label: '认领申请', icon: '📄', desc: '提交或查看认领进度' },
+]
+
 export default function MePage() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
@@ -65,6 +70,27 @@ export default function MePage() {
             <span className="text-gray-400 text-sm">›</span>
           </Link>
         ))}
+      </div>
+
+      {/* Owner section */}
+      <div>
+        <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide px-1 mb-2">车位业主</div>
+        <div className="bg-white rounded-xl shadow divide-y divide-gray-100">
+          {ownerMenuItems.map(item => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="flex items-center gap-3 px-4 py-4 hover:bg-gray-50 transition-colors"
+            >
+              <span className="text-xl w-8 text-center">{item.icon}</span>
+              <div className="flex-1">
+                <div className="text-sm font-medium text-gray-800">{item.label}</div>
+                <div className="text-xs text-gray-500">{item.desc}</div>
+              </div>
+              <span className="text-gray-400 text-sm">›</span>
+            </Link>
+          ))}
+        </div>
       </div>
 
       {/* Logout button */}
