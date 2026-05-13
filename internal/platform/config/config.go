@@ -27,6 +27,11 @@ type Config struct {
 
 	// 启动时确保该 openid 的用户拥有 admin 角色（留空则跳过）
 	BootstrapAdminOpenID string
+
+	OverdueRatePerHourCents int64 // 超时每小时附加费（分）
+	ReminderLeadMinutes     int   // 结束前多少分钟发提醒
+	VisitorLinkDefaultHours int   // 访客链接默认有效小时数
+	CronIntervalSeconds     int   // 定时任务扫描间隔（秒）
 }
 
 func Load() (Config, error) {
@@ -45,6 +50,21 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("invalid JWT_TTL_MINUTES: %w", err)
 	}
 	c.JWTTTL = time.Duration(ttlMin) * time.Minute
+
+	overdueRate, err := strconv.Atoi(getenv("OVERDUE_RATE_PER_HOUR_CENTS", "1000"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid OVERDUE_RATE_PER_HOUR_CENTS: %w", err)
+	}
+	c.OverdueRatePerHourCents = int64(overdueRate)
+	if c.ReminderLeadMinutes, err = strconv.Atoi(getenv("REMINDER_LEAD_MINUTES", "30")); err != nil {
+		return Config{}, fmt.Errorf("invalid REMINDER_LEAD_MINUTES: %w", err)
+	}
+	if c.VisitorLinkDefaultHours, err = strconv.Atoi(getenv("VISITOR_LINK_DEFAULT_HOURS", "24")); err != nil {
+		return Config{}, fmt.Errorf("invalid VISITOR_LINK_DEFAULT_HOURS: %w", err)
+	}
+	if c.CronIntervalSeconds, err = strconv.Atoi(getenv("CRON_INTERVAL_SECONDS", "60")); err != nil {
+		return Config{}, fmt.Errorf("invalid CRON_INTERVAL_SECONDS: %w", err)
+	}
 
 	if c.DatabaseDSN == "" {
 		return Config{}, fmt.Errorf("DATABASE_DSN is required")
