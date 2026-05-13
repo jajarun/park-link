@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/majh/park-link/internal/audit"
+	"github.com/majh/park-link/internal/billing"
 	"github.com/majh/park-link/internal/booking"
+	"github.com/majh/park-link/internal/credit"
 	"github.com/majh/park-link/internal/notification"
 	"github.com/majh/park-link/internal/platform/config"
 	"github.com/majh/park-link/internal/platform/cron"
@@ -71,6 +74,45 @@ func main() {
 		notifSvc, db,
 		cfg.OverdueRatePerHourCents, cfg.ReminderLeadMinutes, cfg.VisitorLinkDefaultHours,
 	)
+
+	auditLog := audit.NewDBLogger(db)
+	creditSvc := credit.NewService(
+		credit.NewEventRepository(db), userRepo, db,
+		credit.Deltas{
+			RenterOverdue: cfg.CreditDeltaRenterOverdue,
+			RenterNoShow:  cfg.CreditDeltaRenterNoShow,
+			OwnerDefault:  cfg.CreditDeltaOwnerDefault,
+		},
+		cfg.CreditBaseScore,
+	)
+	billingRepo := billing.NewBillingRepository(db)
+	billingSvc := billing.NewService(billingRepo, billing.NewAccountingPayment(billingRepo), spot.NewSpotRepository(db), auditLog)
+
+	spotRepoForHook := spot.NewSpotRepository(db)
+	bookingSvc.SetHooks(booking.Hooks{
+		OnCompleted: func(b booking.Booking) error {
+			return billingSvc.RecordCompletion(context.Background(), b)
+		},
+		OnOverdue: func(b booking.Booking) error {
+			return creditSvc.AddRenterOverdue(context.Background(), b.RenterUserID, b.ID)
+		},
+		OnNoShow: func(b booking.Booking) error {
+			switch b.Status {
+			case booking.StatusCompleted:
+				return creditSvc.AddRenterNoShow(context.Background(), b.RenterUserID, b.ID)
+			case booking.StatusRejected:
+				sp, _ := spotRepoForHook.FindByID(b.SpotID)
+				if sp == nil {
+					return nil
+				}
+				return creditSvc.AddOwnerDefault(context.Background(), sp.OwnerUserID, b.ID)
+			}
+			return nil
+		},
+	})
+	_ = auditLog
+	_ = creditSvc
+	_ = billingSvc
 
 	finder := func(id uint) (middleware.AuthUser, error) {
 		u, err := userRepo.FindByID(id)
