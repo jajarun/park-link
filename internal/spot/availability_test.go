@@ -7,12 +7,23 @@ import (
 	"github.com/majh/park-link/internal/spot"
 )
 
+// shanghaiLoc matches the timezone RuleCovers uses for weekday/minute math.
+var shanghaiLoc = func() *time.Location {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("CST", 8*3600)
+	}
+	return loc
+}()
+
+// ts parses "YYYY-MM-DD HH:MM" as Asia/Shanghai local time (which is how
+// renters/owners think when picking time windows in the UI).
 func ts(s string) time.Time {
-	t, err := time.Parse("2006-01-02 15:04", s)
+	t, err := time.ParseInLocation("2006-01-02 15:04", s, shanghaiLoc)
 	if err != nil {
 		panic(err)
 	}
-	return t.UTC()
+	return t
 }
 func tp(s string) *time.Time { v := ts(s); return &v }
 func dp(s string) *time.Time {
