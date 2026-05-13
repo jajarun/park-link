@@ -12,6 +12,7 @@ import (
 	"github.com/majh/park-link/internal/platform/notify"
 	"github.com/majh/park-link/internal/platform/wechat"
 	"github.com/majh/park-link/internal/server"
+	"github.com/majh/park-link/internal/spot"
 	"github.com/majh/park-link/internal/user"
 )
 
@@ -53,6 +54,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	spotSvc := spot.NewService(
+		spot.NewSpotRepository(db), spot.NewClaimRepository(db), spot.NewRuleRepository(db),
+		userRepo, db,
+	)
+
 	finder := func(id uint) (middleware.AuthUser, error) {
 		u, err := userRepo.FindByID(id)
 		if u == nil {
@@ -61,7 +67,11 @@ func main() {
 		return u, err
 	}
 	auth := middleware.NewAuth(jm, finder)
-	engine := server.New(server.Deps{Auth: auth, UserHandler: user.NewHandler(userSvc, auth)})
+	engine := server.New(server.Deps{
+		Auth:        auth,
+		UserHandler: user.NewHandler(userSvc, auth),
+		SpotHandler: spot.NewHandler(spotSvc, auth),
+	})
 
 	logger.Info("listening", "addr", cfg.HTTPAddr)
 	if err := engine.Run(cfg.HTTPAddr); err != nil {

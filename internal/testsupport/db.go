@@ -35,7 +35,10 @@ func NewDB(t *testing.T) *gorm.DB {
 // schema grows in later plans.
 func TruncateAll(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	tables := []string{"vehicles", "user_roles", "users"}
+	tables := []string{
+		"availability_rules", "spot_ownership_claims", "parking_spots",
+		"vehicles", "user_roles", "users",
+	}
 	if err := db.Exec("SET FOREIGN_KEY_CHECKS = 0").Error; err != nil {
 		t.Fatalf("disable fk checks: %v", err)
 	}
