@@ -16,26 +16,28 @@ import (
 	"github.com/majh/park-link/internal/platform/middleware"
 	"github.com/majh/park-link/internal/platform/wechat"
 	"github.com/majh/park-link/internal/server"
+	"github.com/majh/park-link/internal/spot"
 	"github.com/majh/park-link/internal/testsupport"
 	"github.com/majh/park-link/internal/user"
 )
 
-func newTestServer(t *testing.T) (*gin.Engine, *user.Service, *gorm.DB) {
+func newTestServer(t *testing.T) (*gin.Engine, *user.Service, *gorm.DB, *spot.Service) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := testsupport.NewDB(t)
 	userRepo := user.NewUserRepository(db)
 	jm := pjwt.NewManager("test-secret", time.Hour)
-	svc := user.NewService(userRepo, user.NewVehicleRepository(db), wechat.NewStubClient(), jm, 100)
-	finder := func(id uint) (middleware.AuthUser, error) {
+	usvc := user.NewService(userRepo, user.NewVehicleRepository(db), wechat.NewStubClient(), jm, 100)
+	ssvc := spot.NewService(spot.NewSpotRepository(db), spot.NewClaimRepository(db), spot.NewRuleRepository(db), userRepo, db)
+	auth := middleware.NewAuth(jm, func(id uint) (middleware.AuthUser, error) {
 		u, err := userRepo.FindByID(id)
 		if u == nil {
 			return nil, err
 		}
 		return u, err
-	}
-	auth := middleware.NewAuth(jm, finder)
-	return server.New(server.Deps{Auth: auth, UserHandler: user.NewHandler(svc, auth)}), svc, db
+	})
+	eng := server.New(server.Deps{Auth: auth, UserHandler: user.NewHandler(usvc, auth), SpotHandler: spot.NewHandler(ssvc, auth)})
+	return eng, usvc, db, ssvc
 }
 
 func doJSON(t *testing.T, r http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
@@ -75,7 +77,7 @@ func loginAs(t *testing.T, r http.Handler, code string) (token string, userID ui
 }
 
 func TestHealthz(t *testing.T) {
-	r, _, _ := newTestServer(t)
+	r, _, _, _ := newTestServer(t)
 	w := doJSON(t, r, http.MethodGet, "/healthz", "", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
@@ -83,7 +85,7 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestLoginThenGetMe(t *testing.T) {
-	r, _, _ := newTestServer(t)
+	r, _, _, _ := newTestServer(t)
 	token, _ := loginAs(t, r, "alice")
 	w := doJSON(t, r, http.MethodGet, "/api/me", token, nil)
 	if w.Code != http.StatusOK {
@@ -96,7 +98,7 @@ func TestLoginThenGetMe(t *testing.T) {
 }
 
 func TestVehicleEndpoints(t *testing.T) {
-	r, _, _ := newTestServer(t)
+	r, _, _, _ := newTestServer(t)
 	token, _ := loginAs(t, r, "bob")
 	w := doJSON(t, r, http.MethodPost, "/api/me/vehicles", token, map[string]string{"plate_no": "京A11111"})
 	if w.Code != http.StatusCreated {
@@ -126,7 +128,7 @@ func TestVehicleEndpoints(t *testing.T) {
 }
 
 func TestAdminGuardNonAdmin(t *testing.T) {
-	r, _, _ := newTestServer(t)
+	r, _, _, _ := newTestServer(t)
 	token, _ := loginAs(t, r, "carl")
 	w := doJSON(t, r, http.MethodGet, "/api/admin/users", token, nil)
 	if w.Code != http.StatusForbidden {
@@ -135,7 +137,7 @@ func TestAdminGuardNonAdmin(t *testing.T) {
 }
 
 func TestAdminUserManagement(t *testing.T) {
-	r, svc, _ := newTestServer(t)
+	r, svc, _, _ := newTestServer(t)
 	if err := svc.EnsureAdmin("stub-openid-admin"); err != nil {
 		t.Fatalf("ensure admin: %v", err)
 	}
@@ -161,7 +163,7 @@ func TestAdminUserManagement(t *testing.T) {
 }
 
 func TestStaleTokenReturns401(t *testing.T) {
-	r, _, db := newTestServer(t)
+	r, _, db, _ := newTestServer(t)
 	token, id := loginAs(t, r, "stale-user")
 
 	// Verify the token works before deletion.
@@ -179,5 +181,132 @@ func TestStaleTokenReturns401(t *testing.T) {
 	w = doJSON(t, r, http.MethodGet, "/api/me", token, nil)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("stale token: expected 401 got %d body %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSpotClaimAndAvailabilityFlow(t *testing.T) {
+	r, svc, _, _ := newTestServer(t)
+	if err := svc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+	ownerToken, _ := loginAs(t, r, "owner")
+	renterToken, _ := loginAs(t, r, "renter")
+
+	// admin creates a spot
+	w := doJSON(t, r, http.MethodPost, "/api/admin/spots", adminToken, map[string]string{"code": "A-101", "area": "1栋", "ref_owner_name": "张三"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create spot: %d %s", w.Code, w.Body.String())
+	}
+
+	// owner submits claim
+	w = doJSON(t, r, http.MethodPost, "/api/me/claims", ownerToken, map[string]string{"spot_code": "A-101", "proof": "房本"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("submit claim: %d %s", w.Code, w.Body.String())
+	}
+	var claimResp struct {
+		Data struct {
+			ID uint `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &claimResp)
+
+	// non-admin cannot approve
+	w = doJSON(t, r, http.MethodPost, "/api/admin/claims/"+strconv.FormatUint(uint64(claimResp.Data.ID), 10)+"/approve", ownerToken, nil)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("non-admin approve: %d", w.Code)
+	}
+	// admin approves
+	w = doJSON(t, r, http.MethodPost, "/api/admin/claims/"+strconv.FormatUint(uint64(claimResp.Data.ID), 10)+"/approve", adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body.String())
+	}
+
+	// owner lists own spots
+	w = doJSON(t, r, http.MethodGet, "/api/me/spots", ownerToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("my spots: %d", w.Code)
+	}
+	var spotsResp struct {
+		Data []struct {
+			ID              uint   `json:"id"`
+			OwnershipStatus string `json:"ownership_status"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &spotsResp)
+	if len(spotsResp.Data) != 1 || spotsResp.Data[0].OwnershipStatus != "confirmed" {
+		t.Fatalf("my spots: %+v", spotsResp.Data)
+	}
+	spotID := spotsResp.Data[0].ID
+
+	// owner adds a one_off availability rule
+	w = doJSON(t, r, http.MethodPost, "/api/me/spots/"+strconv.FormatUint(uint64(spotID), 10)+"/availability", ownerToken, map[string]any{
+		"kind": "one_off", "start_at": "2026-06-01T08:00:00Z", "end_at": "2026-06-01T20:00:00Z",
+		"deal_mode": "auto", "unit": "hour", "price_cents": 500,
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("add rule: %d %s", w.Code, w.Body.String())
+	}
+
+	// renter queries available spots in-window
+	w = doJSON(t, r, http.MethodGet, "/api/spots/available?from=2026-06-01T09:00:00Z&to=2026-06-01T12:00:00Z", renterToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("available: %d %s", w.Code, w.Body.String())
+	}
+	var availResp struct {
+		Data []struct {
+			Spot         struct{ ID uint `json:"id"` } `json:"spot"`
+			MatchedRules []any `json:"matched_rules"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &availResp)
+	if len(availResp.Data) != 1 || availResp.Data[0].Spot.ID != spotID || len(availResp.Data[0].MatchedRules) != 1 {
+		t.Fatalf("available: %+v", availResp.Data)
+	}
+	// out-of-window => empty
+	w = doJSON(t, r, http.MethodGet, "/api/spots/available?from=2026-06-05T09:00:00Z&to=2026-06-05T12:00:00Z", renterToken, nil)
+	var emptyResp struct {
+		Data []any `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &emptyResp)
+	if len(emptyResp.Data) != 0 {
+		t.Fatalf("expected empty: %+v", emptyResp.Data)
+	}
+	// missing from/to => 400
+	w = doJSON(t, r, http.MethodGet, "/api/spots/available", renterToken, nil)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("missing window: %d", w.Code)
+	}
+	// spot detail
+	w = doJSON(t, r, http.MethodGet, "/api/spots/"+strconv.FormatUint(uint64(spotID), 10), renterToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("detail: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAdminImportSpots(t *testing.T) {
+	r, svc, _, _ := newTestServer(t)
+	if err := svc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+	w := doJSON(t, r, http.MethodPost, "/api/admin/spots/import", adminToken, map[string]any{
+		"items": []map[string]string{
+			{"code": "C-1", "area": "3栋", "ref_owner_name": "甲"},
+			{"code": "C-2", "area": "3栋", "ref_owner_name": "乙"},
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("import: %d %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			Created int
+			Updated int
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp.Data.Created != 2 {
+		t.Fatalf("import counts: %+v", resp.Data)
 	}
 }
