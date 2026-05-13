@@ -1138,3 +1138,198 @@ func TestRunReminders(t *testing.T) {
 		t.Fatal("expected booking_ending_soon notification")
 	}
 }
+
+// TestHooksFireOnLifecycle verifies that lifecycle hooks are invoked at the
+// correct transitions: OnCompleted (MarkExit), OnOverdue (RunOverdueSweep),
+// OnNoShow (RunNoShowSweep for both confirmed and pending_approval bookings).
+func TestHooksFireOnLifecycle(t *testing.T) {
+	db := testsupport.NewDB(t)
+	fn := &fakeNotifier{}
+
+	ur := user.NewUserRepository(db)
+	vr := user.NewVehicleRepository(db)
+	sr := spot.NewSpotRepository(db)
+	rr := spot.NewRuleRepository(db)
+	br := booking.NewBookingRepository(db)
+	pr := booking.NewPassRepository(db)
+
+	owner := &user.User{Nickname: "ownerHK", Status: user.StatusActive, WechatOpenID: "oid-ownerHK"}
+	_ = ur.Create(owner)
+	renter := &user.User{Nickname: "renterHK", Status: user.StatusActive, WechatOpenID: "oid-renterHK"}
+	_ = ur.Create(renter)
+	vehicle := &user.Vehicle{UserID: renter.ID, PlateNo: "京K11111"}
+	_ = vr.Create(vehicle)
+	sp := &spot.ParkingSpot{
+		Code:            "S-HK-01",
+		OwnerUserID:     owner.ID,
+		OwnershipStatus: spot.OwnershipConfirmed,
+		Status:          spot.SpotActive,
+	}
+	_ = sr.Create(sp)
+
+	startAt := time.Date(2030, 11, 1, 8, 0, 0, 0, time.UTC)
+	endAt := time.Date(2030, 11, 1, 20, 0, 0, 0, time.UTC)
+	rule := &spot.AvailabilityRule{
+		SpotID:     sp.ID,
+		Kind:       spot.RuleOneOff,
+		StartAt:    &startAt,
+		EndAt:      &endAt,
+		DealMode:   spot.DealAuto,
+		Unit:       spot.UnitHour,
+		PriceCents: 500,
+		Status:     spot.SpotActive,
+	}
+	_ = rr.Create(rule)
+
+	svc := booking.NewService(
+		booking.NewBookingRepository(db), booking.NewPassRepository(db),
+		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
+		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
+		fn, db, 1000, 30, 24,
+	)
+
+	// --- Hook recording ---
+	var completedBookings []booking.Booking
+	var overdueBookings []booking.Booking
+	var noShowBookings []booking.Booking
+
+	svc.SetHooks(booking.Hooks{
+		OnCompleted: func(b booking.Booking) error {
+			completedBookings = append(completedBookings, b)
+			return nil
+		},
+		OnOverdue: func(b booking.Booking) error {
+			overdueBookings = append(overdueBookings, b)
+			return nil
+		},
+		OnNoShow: func(b booking.Booking) error {
+			noShowBookings = append(noShowBookings, b)
+			return nil
+		},
+	})
+
+	// --- Part 1: OnCompleted fires after MarkExit ---
+	bkStart := time.Date(2030, 11, 1, 9, 0, 0, 0, time.UTC)
+	bkEnd := time.Date(2030, 11, 1, 11, 0, 0, 0, time.UTC)
+	createdB, createdPass, err := svc.CreateBooking(renter.ID, sp.ID, vehicle.ID, bkStart, bkEnd)
+	if err != nil {
+		t.Fatalf("CreateBooking: %v", err)
+	}
+
+	_, _, err = svc.MarkEntry(createdPass.PassCode)
+	if err != nil {
+		t.Fatalf("MarkEntry: %v", err)
+	}
+
+	exitedB, _, err := svc.MarkExit(createdPass.PassCode)
+	if err != nil {
+		t.Fatalf("MarkExit: %v", err)
+	}
+	_ = exitedB
+
+	if len(completedBookings) != 1 {
+		t.Fatalf("OnCompleted fired %d times, want 1", len(completedBookings))
+	}
+	if completedBookings[0].Status != booking.StatusCompleted {
+		t.Fatalf("OnCompleted booking status = %s, want completed", completedBookings[0].Status)
+	}
+	if completedBookings[0].ID != createdB.ID {
+		t.Fatalf("OnCompleted booking ID = %d, want %d", completedBookings[0].ID, createdB.ID)
+	}
+
+	// --- Part 2: OnOverdue fires after RunOverdueSweep ---
+	now := time.Now().UTC()
+	overdueEndAt := now.Add(-30 * time.Minute)
+	overdueStartAt := overdueEndAt.Add(-1 * time.Hour)
+	overdueB := &booking.Booking{
+		SpotID:       sp.ID,
+		RenterUserID: renter.ID,
+		VehicleID:    vehicle.ID,
+		Source:       booking.SourceRenter,
+		StartAt:      overdueStartAt,
+		EndAt:        overdueEndAt,
+		Status:       booking.StatusInProgress,
+	}
+	_ = br.Create(overdueB)
+
+	n, err := svc.RunOverdueSweep(now)
+	if err != nil {
+		t.Fatalf("RunOverdueSweep: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("RunOverdueSweep count = %d, want 1", n)
+	}
+	if len(overdueBookings) != 1 {
+		t.Fatalf("OnOverdue fired %d times, want 1", len(overdueBookings))
+	}
+	if overdueBookings[0].Status != booking.StatusOverdue {
+		t.Fatalf("OnOverdue booking status = %s, want overdue", overdueBookings[0].Status)
+	}
+
+	// --- Part 3a: OnNoShow fires for confirmed booking → StatusCompleted ---
+	nsEndAt := now.Add(-30 * time.Minute)
+	nsStartAt := nsEndAt.Add(-1 * time.Hour)
+	confirmedB := &booking.Booking{
+		SpotID:       sp.ID,
+		RenterUserID: renter.ID,
+		VehicleID:    vehicle.ID,
+		Source:       booking.SourceRenter,
+		StartAt:      nsStartAt,
+		EndAt:        nsEndAt,
+		Status:       booking.StatusConfirmed,
+		AmountCents:  500,
+	}
+	_ = br.Create(confirmedB)
+	// Create a valid pass so the sweep can revoke it
+	nsPass := &booking.AccessPass{
+		BookingID: confirmedB.ID,
+		SpotCode:  "S-HK-01",
+		PlateNo:   "京K11111",
+		ValidFrom: nsStartAt,
+		ValidTo:   nsEndAt,
+		PassCode:  "ns-pass-confirmed",
+		Status:    booking.PassValid,
+	}
+	_ = pr.Create(nsPass)
+
+	n, err = svc.RunNoShowSweep(now)
+	if err != nil {
+		t.Fatalf("RunNoShowSweep (confirmed): %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("RunNoShowSweep count = %d, want 1", n)
+	}
+	if len(noShowBookings) != 1 {
+		t.Fatalf("OnNoShow fired %d times after confirmed sweep, want 1", len(noShowBookings))
+	}
+	if noShowBookings[0].Status != booking.StatusCompleted {
+		t.Fatalf("OnNoShow confirmed booking status = %s, want completed", noShowBookings[0].Status)
+	}
+
+	// --- Part 3b: OnNoShow fires for pending_approval booking → StatusRejected ---
+	pendingB := &booking.Booking{
+		SpotID:       sp.ID,
+		RenterUserID: renter.ID,
+		VehicleID:    vehicle.ID,
+		Source:       booking.SourceRenter,
+		StartAt:      nsStartAt,
+		EndAt:        nsEndAt,
+		Status:       booking.StatusPendingApproval,
+		AmountCents:  700,
+	}
+	_ = br.Create(pendingB)
+
+	n, err = svc.RunNoShowSweep(now)
+	if err != nil {
+		t.Fatalf("RunNoShowSweep (pending): %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("RunNoShowSweep count = %d, want 1", n)
+	}
+	if len(noShowBookings) != 2 {
+		t.Fatalf("OnNoShow total fires = %d, want 2", len(noShowBookings))
+	}
+	if noShowBookings[1].Status != booking.StatusRejected {
+		t.Fatalf("OnNoShow pending booking status = %s, want rejected", noShowBookings[1].Status)
+	}
+}
