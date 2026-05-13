@@ -15,5 +15,10 @@ export default defineConfig({
     setupFiles: ['./test/setup.ts'],
     css: false,
     passWithNoTests: true,
+    environmentOptions: {
+      jsdom: {
+        url: 'http://localhost/',
+      },
+    },
   },
 })
