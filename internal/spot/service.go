@@ -1,11 +1,14 @@
 package spot
 
 import (
+	"context"
+	"log/slog"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/majh/park-link/internal/audit"
 	"github.com/majh/park-link/internal/platform/httpx"
 	"github.com/majh/park-link/internal/user"
 )
@@ -16,10 +19,11 @@ type Service struct {
 	rules  *RuleRepository
 	users  *user.UserRepository
 	db     *gorm.DB
+	audit  audit.Logger
 }
 
-func NewService(spots *SpotRepository, claims *ClaimRepository, rules *RuleRepository, users *user.UserRepository, db *gorm.DB) *Service {
-	return &Service{spots: spots, claims: claims, rules: rules, users: users, db: db}
+func NewService(spots *SpotRepository, claims *ClaimRepository, rules *RuleRepository, users *user.UserRepository, db *gorm.DB, auditLog audit.Logger) *Service {
+	return &Service{spots: spots, claims: claims, rules: rules, users: users, db: db, audit: auditLog}
 }
 
 type RuleInput struct {
@@ -283,7 +287,7 @@ func (s *Service) UpdateSpot(spotID uint, area, refOwnerName, status string) (*P
 	return sp, nil
 }
 
-func (s *Service) DeleteSpot(spotID uint) error {
+func (s *Service) DeleteSpot(spotID uint, actorAdminID uint) error {
 	sp, err := s.spots.FindByID(spotID)
 	if err != nil {
 		return err
@@ -294,12 +298,18 @@ func (s *Service) DeleteSpot(spotID uint) error {
 	if sp.OwnershipStatus != OwnershipUnclaimed {
 		return httpx.Conflict("spot_in_use", "only unclaimed spots can be deleted")
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := NewRuleRepository(tx).DeleteBySpot(spotID); err != nil {
 			return err
 		}
 		return NewSpotRepository(tx).Delete(spotID)
-	})
+	}); err != nil {
+		return err
+	}
+	if err := s.audit.Log(context.Background(), actorAdminID, "spot.delete", "parking_spot", spotID, ""); err != nil {
+		slog.Error("audit log failed", "action", "spot.delete", "err", err)
+	}
+	return nil
 }
 
 func (s *Service) SearchSpots(code, area, ownershipStatus string, limit int) ([]ParkingSpot, error) {
@@ -367,6 +377,9 @@ func (s *Service) ApproveClaim(adminID, claimID uint) (*SpotOwnershipClaim, erro
 	if err != nil {
 		return nil, err
 	}
+	if err := s.audit.Log(context.Background(), adminID, "spot.approve_claim", "claim", claimID, ""); err != nil {
+		slog.Error("audit log failed", "action", "spot.approve_claim", "err", err)
+	}
 	return c, nil
 }
 
@@ -404,6 +417,9 @@ func (s *Service) RejectClaim(adminID, claimID uint, note string) (*SpotOwnershi
 				return nil, err
 			}
 		}
+	}
+	if err := s.audit.Log(context.Background(), adminID, "spot.reject_claim", "claim", claimID, note); err != nil {
+		slog.Error("audit log failed", "action", "spot.reject_claim", "err", err)
 	}
 	return c, nil
 }

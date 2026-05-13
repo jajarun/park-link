@@ -392,7 +392,7 @@ func (h *Handler) adminDeleteSpot(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.svc.DeleteSpot(id); err != nil {
+	if err := h.svc.DeleteSpot(id, currentUserID(c)); err != nil {
 		httpx.Error(c, err)
 		return
 	}

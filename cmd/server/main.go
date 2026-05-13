@@ -11,6 +11,7 @@ import (
 	"github.com/majh/park-link/internal/billing"
 	"github.com/majh/park-link/internal/booking"
 	"github.com/majh/park-link/internal/credit"
+	"github.com/majh/park-link/internal/dispute"
 	"github.com/majh/park-link/internal/notification"
 	"github.com/majh/park-link/internal/platform/config"
 	"github.com/majh/park-link/internal/platform/cron"
@@ -55,7 +56,9 @@ func main() {
 
 	jm := pjwt.NewManager(cfg.JWTSecret, cfg.JWTTTL)
 	userRepo := user.NewUserRepository(db)
-	userSvc := user.NewService(userRepo, user.NewVehicleRepository(db), wc, jm, 100)
+
+	auditLog := audit.NewDBLogger(db)
+	userSvc := user.NewService(userRepo, user.NewVehicleRepository(db), wc, jm, 100, auditLog)
 
 	if err := userSvc.EnsureAdmin(cfg.BootstrapAdminOpenID); err != nil {
 		logger.Error("bootstrap admin", "err", err)
@@ -64,7 +67,7 @@ func main() {
 
 	spotSvc := spot.NewService(
 		spot.NewSpotRepository(db), spot.NewClaimRepository(db), spot.NewRuleRepository(db),
-		userRepo, db,
+		userRepo, db, auditLog,
 	)
 
 	bookingSvc := booking.NewService(
@@ -75,7 +78,6 @@ func main() {
 		cfg.OverdueRatePerHourCents, cfg.ReminderLeadMinutes, cfg.VisitorLinkDefaultHours,
 	)
 
-	auditLog := audit.NewDBLogger(db)
 	creditSvc := credit.NewService(
 		credit.NewEventRepository(db), userRepo, db,
 		credit.Deltas{
@@ -87,6 +89,14 @@ func main() {
 	)
 	billingRepo := billing.NewBillingRepository(db)
 	billingSvc := billing.NewService(billingRepo, billing.NewAccountingPayment(billingRepo), spot.NewSpotRepository(db), auditLog)
+
+	disputeSvc := dispute.NewService(
+		dispute.NewDisputeRepository(db),
+		booking.NewBookingRepository(db),
+		spot.NewSpotRepository(db),
+		auditLog,
+		db,
+	)
 
 	spotRepoForHook := spot.NewSpotRepository(db)
 	bookingSvc.SetHooks(booking.Hooks{
@@ -110,9 +120,6 @@ func main() {
 			return nil
 		},
 	})
-	_ = auditLog
-	_ = creditSvc
-	_ = billingSvc
 
 	finder := func(id uint) (middleware.AuthUser, error) {
 		u, err := userRepo.FindByID(id)
@@ -123,10 +130,15 @@ func main() {
 	}
 	auth := middleware.NewAuth(jm, finder)
 	engine := server.New(server.Deps{
-		Auth:           auth,
-		UserHandler:    user.NewHandler(userSvc, auth),
-		SpotHandler:    spot.NewHandler(spotSvc, auth),
-		BookingHandler: booking.NewHandler(bookingSvc, auth),
+		Auth:                auth,
+		UserHandler:         user.NewHandler(userSvc, auth),
+		SpotHandler:         spot.NewHandler(spotSvc, auth),
+		BookingHandler:      booking.NewHandler(bookingSvc, auth),
+		CreditHandler:       credit.NewHandler(creditSvc, auth, auditLog),
+		NotificationHandler: notification.NewHandler(notifSvc, auth),
+		BillingHandler:      billing.NewHandler(billingSvc, auth),
+		DisputeHandler:      dispute.NewHandler(disputeSvc, auth),
+		AuditHandler:        audit.NewHandler(audit.NewAuditRepository(db), auth),
 	})
 
 	sched := cron.New(logger)
