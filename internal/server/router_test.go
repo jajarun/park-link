@@ -2,22 +2,28 @@ package server_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/majh/park-link/internal/audit"
+	"github.com/majh/park-link/internal/billing"
 	"github.com/majh/park-link/internal/booking"
+	"github.com/majh/park-link/internal/credit"
+	"github.com/majh/park-link/internal/dispute"
+	"github.com/majh/park-link/internal/notification"
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
 	"github.com/majh/park-link/internal/platform/middleware"
-	"github.com/majh/park-link/internal/platform/notify"
 	"github.com/majh/park-link/internal/platform/wechat"
 	"github.com/majh/park-link/internal/server"
 	"github.com/majh/park-link/internal/spot"
@@ -25,22 +31,86 @@ import (
 	"github.com/majh/park-link/internal/user"
 )
 
+type testServer struct {
+	engine      *gin.Engine
+	userSvc     *user.Service
+	db          *gorm.DB
+	spotSvc     *spot.Service
+	bookingSvc  *booking.Service
+	billingSvc  *billing.Service
+	creditSvc   *credit.Service
+	disputeSvc  *dispute.Service
+	notifSvc    *notification.Service
+}
+
 func newTestServer(t *testing.T) (*gin.Engine, *user.Service, *gorm.DB, *spot.Service, *booking.Service) {
+	t.Helper()
+	ts := newFullTestServer(t)
+	return ts.engine, ts.userSvc, ts.db, ts.spotSvc, ts.bookingSvc
+}
+
+func newFullTestServer(t *testing.T) *testServer {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := testsupport.NewDB(t)
 	userRepo := user.NewUserRepository(db)
 	jm := pjwt.NewManager("test-secret", time.Hour)
-	usvc := user.NewService(userRepo, user.NewVehicleRepository(db), wechat.NewStubClient(), jm, 100)
-	ssvc := spot.NewService(spot.NewSpotRepository(db), spot.NewClaimRepository(db), spot.NewRuleRepository(db), userRepo, db)
-	notifier := notify.NewLogNotifier(slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	auditLog := audit.NewDBLogger(db)
+
+	usvc := user.NewService(userRepo, user.NewVehicleRepository(db), wechat.NewStubClient(), jm, 100, auditLog)
+	ssvc := spot.NewService(spot.NewSpotRepository(db), spot.NewClaimRepository(db), spot.NewRuleRepository(db), userRepo, db, auditLog)
+
+	notifRepo := notification.NewNotificationRepository(db)
+	notifSvc := notification.NewService(notifRepo, nil)
+
 	bsvc := booking.NewService(
 		booking.NewBookingRepository(db), booking.NewPassRepository(db), booking.NewVisitorLinkRepository(db),
 		spot.NewSpotRepository(db), spot.NewRuleRepository(db),
 		user.NewVehicleRepository(db),
-		notifier, db,
+		notifSvc, db,
 		1000, 30, 24,
 	)
+
+	creditSvc := credit.NewService(
+		credit.NewEventRepository(db), userRepo, db,
+		credit.Deltas{RenterOverdue: -5, RenterNoShow: -10, OwnerDefault: -5},
+		100,
+	)
+	billingRepo := billing.NewBillingRepository(db)
+	billingSvc := billing.NewService(billingRepo, billing.NewAccountingPayment(billingRepo), spot.NewSpotRepository(db), auditLog)
+
+	disputeSvc := dispute.NewService(
+		dispute.NewDisputeRepository(db),
+		booking.NewBookingRepository(db),
+		spot.NewSpotRepository(db),
+		auditLog,
+		db,
+	)
+
+	spotRepoForHook := spot.NewSpotRepository(db)
+	bsvc.SetHooks(booking.Hooks{
+		OnCompleted: func(b booking.Booking) error {
+			return billingSvc.RecordCompletion(context.Background(), b)
+		},
+		OnOverdue: func(b booking.Booking) error {
+			return creditSvc.AddRenterOverdue(context.Background(), b.RenterUserID, b.ID)
+		},
+		OnNoShow: func(b booking.Booking) error {
+			switch b.Status {
+			case booking.StatusCompleted:
+				return creditSvc.AddRenterNoShow(context.Background(), b.RenterUserID, b.ID)
+			case booking.StatusRejected:
+				sp, _ := spotRepoForHook.FindByID(b.SpotID)
+				if sp == nil {
+					return nil
+				}
+				return creditSvc.AddOwnerDefault(context.Background(), sp.OwnerUserID, b.ID)
+			}
+			return nil
+		},
+	})
+
 	auth := middleware.NewAuth(jm, func(id uint) (middleware.AuthUser, error) {
 		u, err := userRepo.FindByID(id)
 		if u == nil {
@@ -49,12 +119,28 @@ func newTestServer(t *testing.T) (*gin.Engine, *user.Service, *gorm.DB, *spot.Se
 		return u, err
 	})
 	eng := server.New(server.Deps{
-		Auth:           auth,
-		UserHandler:    user.NewHandler(usvc, auth),
-		SpotHandler:    spot.NewHandler(ssvc, auth),
-		BookingHandler: booking.NewHandler(bsvc, auth),
+		Auth:                auth,
+		UserHandler:         user.NewHandler(usvc, auth),
+		SpotHandler:         spot.NewHandler(ssvc, auth),
+		BookingHandler:      booking.NewHandler(bsvc, auth),
+		CreditHandler:       credit.NewHandler(creditSvc, auth, auditLog),
+		NotificationHandler: notification.NewHandler(notifSvc, auth),
+		BillingHandler:      billing.NewHandler(billingSvc, auth),
+		DisputeHandler:      dispute.NewHandler(disputeSvc, auth),
+		AuditHandler:        audit.NewHandler(audit.NewAuditRepository(db), auth),
 	})
-	return eng, usvc, db, ssvc, bsvc
+
+	return &testServer{
+		engine:     eng,
+		userSvc:    usvc,
+		db:         db,
+		spotSvc:    ssvc,
+		bookingSvc: bsvc,
+		billingSvc: billingSvc,
+		creditSvc:  creditSvc,
+		disputeSvc: disputeSvc,
+		notifSvc:   notifSvc,
+	}
 }
 
 func doJSON(t *testing.T, r http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
@@ -734,4 +820,427 @@ func TestSweepsViaService(t *testing.T) {
 	if updated == nil || updated.Status != booking.StatusOverdue {
 		t.Fatalf("expected overdue status, got %v", updated)
 	}
+}
+
+// ---- New integration tests for Task 14 ----
+
+// runAutoBookingFlow creates an auto booking, enters, and exits it.
+// Returns (renterToken, renterID, passCode, bookingID, period).
+func runAutoBookingFlow(t *testing.T, ts *testServer, renterCode, ownerCode, spotCode, plateNo string) (renterToken string, renterID uint, passCode string, bookingID uint, period string) {
+	t.Helper()
+	r := ts.engine
+	db := ts.db
+
+	// Create admin
+	if err := ts.userSvc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+
+	// Create owner and spot with rule
+	_, ownerID := loginAs(t, r, ownerCode)
+	sID, _ := setupSpotWithOwnerAndRule(t, db, spotCode, ownerID, spot.DealAuto)
+
+	// Renter login and add vehicle
+	renterToken, renterID = loginAs(t, r, renterCode)
+	w := doJSON(t, r, http.MethodPost, "/api/me/vehicles", renterToken, map[string]string{"plate_no": plateNo})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("add vehicle: %d %s", w.Code, w.Body.String())
+	}
+	var vResp struct {
+		Data struct{ ID uint `json:"id"` } `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &vResp)
+
+	// Book
+	w = doJSON(t, r, http.MethodPost, "/api/bookings", renterToken, map[string]any{
+		"spot_id":    sID,
+		"vehicle_id": vResp.Data.ID,
+		"start":      "2026-06-01T09:00:00Z",
+		"end":        "2026-06-01T12:00:00Z",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create booking: %d %s", w.Code, w.Body.String())
+	}
+	var bResp struct {
+		Data struct {
+			Booking struct {
+				ID     uint   `json:"id"`
+				Status string `json:"status"`
+			} `json:"booking"`
+			Pass *struct{ PassCode string `json:"pass_code"` } `json:"pass"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &bResp)
+	passCode = bResp.Data.Pass.PassCode
+	bookingID = bResp.Data.Booking.ID
+
+	// Enter
+	w = doJSON(t, r, http.MethodPost, "/api/admin/passes/"+passCode+"/enter", adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("enter: %d %s", w.Code, w.Body.String())
+	}
+	// Exit
+	w = doJSON(t, r, http.MethodPost, "/api/admin/passes/"+passCode+"/exit", adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("exit: %d %s", w.Code, w.Body.String())
+	}
+	period = time.Now().UTC().Format("2006-01")
+	return
+}
+
+func TestBillingOnExit(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+
+	_, renterID, _, _, period := runAutoBookingFlow(t, ts, "billing-renter", "billing-owner", "BILL-1", "京C11111")
+
+	// Renter should see 1 billing record
+	renterToken, _ := loginAs(t, r, "billing-renter")
+	w := doJSON(t, r, http.MethodGet, "/api/me/billing?as=renter&period="+period, renterToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("renter billing: %d %s", w.Code, w.Body.String())
+	}
+	var billingResp struct {
+		Data []struct {
+			RenterUserID uint `json:"renter_user_id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &billingResp)
+	if len(billingResp.Data) < 1 {
+		t.Fatalf("expected >=1 billing record for renter, got %d (renterID=%d)", len(billingResp.Data), renterID)
+	}
+
+	// Admin sees same period via /admin/billing
+	if err := ts.userSvc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+	w = doJSON(t, r, http.MethodGet, "/api/admin/billing?period="+period, adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("admin billing: %d %s", w.Code, w.Body.String())
+	}
+	var adminBillingResp struct {
+		Data []any `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &adminBillingResp)
+	if len(adminBillingResp.Data) < 1 {
+		t.Fatalf("expected >=1 billing record in admin view, got %d", len(adminBillingResp.Data))
+	}
+}
+
+func TestOverdueAddsCreditEvent(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+	db := ts.db
+
+	// Create renter user
+	renterToken, renterID := loginAs(t, r, "overdue-renter")
+
+	// Insert a spot
+	sp := &spot.ParkingSpot{
+		Code:            "OVERDUE-SPOT",
+		Area:            "Test",
+		OwnerUserID:     999,
+		OwnershipStatus: spot.OwnershipConfirmed,
+		Status:          spot.SpotActive,
+	}
+	if err := spot.NewSpotRepository(db).Create(sp); err != nil {
+		t.Fatalf("create spot: %v", err)
+	}
+
+	// Insert an in_progress booking with end_at in the past
+	pastEnd := time.Now().UTC().Add(-2 * time.Hour)
+	pastStart := pastEnd.Add(-1 * time.Hour)
+	b := &booking.Booking{
+		SpotID:       sp.ID,
+		RenterUserID: renterID,
+		Source:       booking.SourceRenter,
+		StartAt:      pastStart,
+		EndAt:        pastEnd,
+		Status:       booking.StatusInProgress,
+	}
+	if err := booking.NewBookingRepository(db).Create(b); err != nil {
+		t.Fatalf("create booking: %v", err)
+	}
+
+	// Run overdue sweep
+	count, err := ts.bookingSvc.RunOverdueSweep(time.Now().UTC())
+	if err != nil {
+		t.Fatalf("RunOverdueSweep: %v", err)
+	}
+	if count < 1 {
+		t.Fatalf("expected >=1 overdue, got %d", count)
+	}
+
+	// Check credit via HTTP
+	w := doJSON(t, r, http.MethodGet, "/api/me/credit", renterToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("credit: %d %s", w.Code, w.Body.String())
+	}
+	var creditResp struct {
+		Data struct {
+			Score  int `json:"score"`
+			Events []struct {
+				Delta int `json:"delta"`
+			} `json:"events"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &creditResp)
+	if creditResp.Data.Score >= 100 {
+		t.Fatalf("expected score < 100 after overdue, got %d", creditResp.Data.Score)
+	}
+	if len(creditResp.Data.Events) == 0 {
+		t.Fatalf("expected >=1 credit event, got 0")
+	}
+}
+
+func TestAdminCreditAdjust(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+
+	// Admin setup
+	if err := ts.userSvc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+	targetToken, targetID := loginAs(t, r, "credit-target")
+
+	// Admin adjusts credit
+	w := doJSON(t, r, http.MethodPost,
+		"/api/admin/users/"+strconv.FormatUint(uint64(targetID), 10)+"/credit",
+		adminToken,
+		map[string]any{"delta": -3, "note": "test penalty"},
+	)
+	if w.Code != http.StatusOK {
+		t.Fatalf("admin adjust: %d %s", w.Code, w.Body.String())
+	}
+
+	// Target user sees reduced score
+	w = doJSON(t, r, http.MethodGet, "/api/me/credit", targetToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("credit: %d %s", w.Code, w.Body.String())
+	}
+	var creditResp struct {
+		Data struct {
+			Score  int   `json:"score"`
+			Events []any `json:"events"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &creditResp)
+	if creditResp.Data.Score != 97 {
+		t.Fatalf("expected score 97, got %d", creditResp.Data.Score)
+	}
+	if len(creditResp.Data.Events) == 0 {
+		t.Fatalf("expected >=1 event, got 0")
+	}
+
+	// Admin queries audit logs for credit.admin_adjust
+	w = doJSON(t, r, http.MethodGet, "/api/admin/audit-logs?action=credit.admin_adjust", adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("audit logs: %d %s", w.Code, w.Body.String())
+	}
+	var auditResp struct {
+		Data []any `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &auditResp)
+	if len(auditResp.Data) < 1 {
+		t.Fatalf("expected >=1 audit entry for credit.admin_adjust, got %d", len(auditResp.Data))
+	}
+}
+
+func TestDisputeFlow(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+	db := ts.db
+
+	// Admin setup
+	if err := ts.userSvc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+
+	// Create renter and booking
+	renterToken, renterID := loginAs(t, r, "dispute-renter")
+
+	sp := &spot.ParkingSpot{
+		Code:            "DISPUTE-SPOT",
+		Area:            "Test",
+		OwnerUserID:     999,
+		OwnershipStatus: spot.OwnershipConfirmed,
+		Status:          spot.SpotActive,
+	}
+	if err := spot.NewSpotRepository(db).Create(sp); err != nil {
+		t.Fatalf("create spot: %v", err)
+	}
+	b := &booking.Booking{
+		SpotID:       sp.ID,
+		RenterUserID: renterID,
+		Source:       booking.SourceRenter,
+		StartAt:      time.Now().UTC(),
+		EndAt:        time.Now().UTC().Add(2 * time.Hour),
+		Status:       booking.StatusConfirmed,
+	}
+	if err := booking.NewBookingRepository(db).Create(b); err != nil {
+		t.Fatalf("create booking: %v", err)
+	}
+
+	// Renter creates dispute
+	w := doJSON(t, r, http.MethodPost,
+		"/api/bookings/"+strconv.FormatUint(uint64(b.ID), 10)+"/disputes",
+		renterToken,
+		map[string]string{"description": "there was an issue"},
+	)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create dispute: %d %s", w.Code, w.Body.String())
+	}
+	var disputeResp struct {
+		Data struct {
+			ID     uint   `json:"id"`
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &disputeResp)
+	disputeID := disputeResp.Data.ID
+	if disputeResp.Data.Status != "open" {
+		t.Fatalf("expected open, got %s", disputeResp.Data.Status)
+	}
+
+	// Admin processes
+	w = doJSON(t, r, http.MethodPost,
+		"/api/admin/disputes/"+strconv.FormatUint(uint64(disputeID), 10)+"/process",
+		adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("process dispute: %d %s", w.Code, w.Body.String())
+	}
+
+	// Admin resolves
+	w = doJSON(t, r, http.MethodPost,
+		"/api/admin/disputes/"+strconv.FormatUint(uint64(disputeID), 10)+"/resolve",
+		adminToken,
+		map[string]string{"resolution": "refunded"},
+	)
+	if w.Code != http.StatusOK {
+		t.Fatalf("resolve dispute: %d %s", w.Code, w.Body.String())
+	}
+
+	// Admin audit logs should have dispute.resolve
+	w = doJSON(t, r, http.MethodGet, "/api/admin/audit-logs?action=dispute.resolve", adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("audit logs: %d %s", w.Code, w.Body.String())
+	}
+	var auditResp struct {
+		Data []any `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &auditResp)
+	if len(auditResp.Data) < 1 {
+		t.Fatalf("expected >=1 audit entry for dispute.resolve, got %d", len(auditResp.Data))
+	}
+}
+
+func TestNotificationsPersist(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+
+	// Run auto flow which triggers booking lifecycle notifications
+	renterToken, _, _, _, _ := runAutoBookingFlow(t, ts, "notif-renter", "notif-owner", "NOTIF-1", "京D11111")
+
+	// Re-login to get a fresh token (runAutoBookingFlow may have changed state)
+	renterToken, _ = loginAs(t, r, "notif-renter")
+
+	// GET /api/me/notifications should return >=1 row
+	w := doJSON(t, r, http.MethodGet, "/api/me/notifications", renterToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("notifications: %d %s", w.Code, w.Body.String())
+	}
+	var notifResp struct {
+		Data []any `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &notifResp)
+	if len(notifResp.Data) < 1 {
+		t.Fatalf("expected >=1 notification, got %d", len(notifResp.Data))
+	}
+}
+
+func TestAuditLogQuery(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+
+	// Admin setup
+	if err := ts.userSvc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, adminID := loginAs(t, r, "admin")
+	_, targetID := loginAs(t, r, "audit-target")
+
+	// Admin grants role to target
+	w := doJSON(t, r, http.MethodPost,
+		"/api/admin/users/"+strconv.FormatUint(uint64(targetID), 10)+"/roles",
+		adminToken,
+		map[string]string{"role": "owner"},
+	)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("grant role: %d %s", w.Code, w.Body.String())
+	}
+
+	// Query audit logs for user.grant_role
+	w = doJSON(t, r, http.MethodGet, "/api/admin/audit-logs?action=user.grant_role", adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("audit logs: %d %s", w.Code, w.Body.String())
+	}
+	var auditResp struct {
+		Data []struct {
+			Action      string `json:"action"`
+			ActorUserID uint   `json:"actor_user_id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &auditResp)
+	if len(auditResp.Data) < 1 {
+		t.Fatalf("expected >=1 audit entry, got 0 (adminID=%d, targetID=%d)", adminID, targetID)
+	}
+	if auditResp.Data[0].Action != "user.grant_role" {
+		t.Fatalf("expected action user.grant_role, got %s", auditResp.Data[0].Action)
+	}
+}
+
+func TestBillingExportCSV(t *testing.T) {
+	ts := newFullTestServer(t)
+	r := ts.engine
+
+	// Run auto booking to generate a billing record
+	_, _, _, _, period := runAutoBookingFlow(t, ts, "csv-renter", "csv-owner", "CSV-1", "京E11111")
+
+	// Admin export
+	if err := ts.userSvc.EnsureAdmin("stub-openid-admin"); err != nil {
+		t.Fatalf("ensure admin: %v", err)
+	}
+	adminToken, _ := loginAs(t, r, "admin")
+
+	w := doJSON(t, r, http.MethodGet, "/api/admin/billing/export?period="+period, adminToken, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("export: %d %s", w.Code, w.Body.String())
+	}
+	ct := w.Header().Get("Content-Type")
+	if !strings.Contains(ct, "text/csv") {
+		t.Fatalf("expected Content-Type text/csv, got %s", ct)
+	}
+	body := w.Body.String()
+	if !strings.HasPrefix(body, "booking_id,renter_user_id,owner_user_id,amount_cents,period,created_at") {
+		t.Fatalf("unexpected CSV header: %s", body[:min(len(body), 100)])
+	}
+	lines := strings.Split(strings.TrimSpace(body), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected >=2 lines in CSV (header + data), got %d", len(lines))
+	}
+}
+
+// Silence linter warning about unused slog import.
+var _ = slog.Default
+var _ = io.Discard
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
