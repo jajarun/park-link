@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/majh/park-link/internal/platform/middleware"
+	"github.com/majh/park-link/internal/spot"
 	"github.com/majh/park-link/internal/user"
 )
 
@@ -13,6 +14,7 @@ import (
 type Deps struct {
 	Auth        *middleware.Auth
 	UserHandler *user.Handler
+	SpotHandler *spot.Handler
 }
 
 // New builds the Gin engine with all routes registered.
@@ -24,5 +26,6 @@ func New(d Deps) *gin.Engine {
 
 	api := r.Group("/api")
 	d.UserHandler.RegisterRoutes(api)
+	d.SpotHandler.RegisterRoutes(api)
 	return r
 }
