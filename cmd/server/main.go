@@ -8,12 +8,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/majh/park-link/internal/booking"
+	"github.com/majh/park-link/internal/notification"
 	"github.com/majh/park-link/internal/platform/config"
 	"github.com/majh/park-link/internal/platform/cron"
 	"github.com/majh/park-link/internal/platform/database"
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
 	"github.com/majh/park-link/internal/platform/middleware"
-	"github.com/majh/park-link/internal/platform/notify"
 	"github.com/majh/park-link/internal/platform/wechat"
 	"github.com/majh/park-link/internal/server"
 	"github.com/majh/park-link/internal/spot"
@@ -45,7 +45,8 @@ func main() {
 	} else {
 		wc = wechat.NewHTTPClient(cfg.WechatAppID, cfg.WechatAppSecret)
 	}
-	notifier := notify.NewLogNotifier(logger)
+	notifRepo := notification.NewNotificationRepository(db)
+	notifSvc := notification.NewService(notifRepo, nil) // forward=nil for now
 
 	gin.SetMode(gin.ReleaseMode)
 
@@ -67,7 +68,7 @@ func main() {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db), booking.NewVisitorLinkRepository(db),
 		spot.NewSpotRepository(db), spot.NewRuleRepository(db),
 		user.NewVehicleRepository(db),
-		notifier, db,
+		notifSvc, db,
 		cfg.OverdueRatePerHourCents, cfg.ReminderLeadMinutes, cfg.VisitorLinkDefaultHours,
 	)
 
