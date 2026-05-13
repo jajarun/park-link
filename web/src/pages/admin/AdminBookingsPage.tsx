@@ -115,7 +115,7 @@ export default function AdminBookingsPage() {
         <>
           {/* Mobile cards */}
           <div className="space-y-3 md:hidden">
-            {list.map(({ booking }) => (
+            {list.map(booking => (
               <button
                 key={booking.id}
                 onClick={() => navigate(`/bookings/${booking.id}`)}
@@ -152,7 +152,7 @@ export default function AdminBookingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.map(({ booking }) => (
+                {list.map(booking => (
                   <tr
                     key={booking.id}
                     onClick={() => navigate(`/bookings/${booking.id}`)}

@@ -104,7 +104,7 @@ export default function MyBookingsPage() {
 
       {data && data.length > 0 && (
         <div className="space-y-3">
-          {data.map(({ booking }) => (
+          {data.map(booking => (
             <button
               key={booking.id}
               onClick={() => navigate(`/bookings/${booking.id}`)}
