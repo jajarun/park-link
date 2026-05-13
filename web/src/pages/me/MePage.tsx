@@ -6,6 +6,8 @@ const menuItems = [
   { to: '/me/profile', label: '个人资料', icon: '✏️', desc: '修改昵称与头像' },
   { to: '/me/notifications', label: '消息通知', icon: '🔔', desc: '查看系统通知' },
   { to: '/me/credit', label: '信用分', icon: '⭐', desc: '查看信用历史' },
+  { to: '/me/disputes', label: '我的纠纷', icon: '⚖️', desc: '查看纠纷记录' },
+  { to: '/me/billing', label: '我的账单', icon: '💰', desc: '查看月度账单' },
 ]
 
 const ownerMenuItems = [

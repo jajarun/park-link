@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import * as bookingsApi from '../../api/bookings'
 import * as spotsApi from '../../api/spots'
+import * as disputesApi from '../../api/disputes'
 import { useAuth } from '../../auth/AuthContext'
 import { formatDateTime } from '../../utils/time'
 import { formatCents } from '../../utils/money'
@@ -27,6 +28,13 @@ export default function BookingDetailPage() {
     queryKey: ['spot', data?.booking.spot_id],
     queryFn: () => spotsApi.getSpotDetail(data!.booking.spot_id),
     enabled: !!data?.booking.spot_id,
+  })
+
+  const disputeMutation = useMutation({
+    mutationFn: ({ description }: { description: string }) =>
+      disputesApi.createDispute(bookingId, description),
+    onSuccess: () => navigate('/me/disputes'),
+    onError: (err: Error) => setActionError(err.message),
   })
 
   const cancelMutation = useMutation({
@@ -59,6 +67,12 @@ export default function BookingDetailPage() {
     onError: (err: Error) => setActionError(err.message),
   })
 
+  function handleDispute() {
+    const description = window.prompt('请描述问题')
+    if (description === null) return
+    disputeMutation.mutate({ description })
+  }
+
   function handleCancel() {
     const note = window.prompt('取消原因（可选）') ?? ''
     cancelMutation.mutate({ note })
@@ -88,7 +102,8 @@ export default function BookingDetailPage() {
   const isOwner = spotDetail?.spot.owner_user_id === user?.id
   const canCancel = isRenter && (booking.status === 'pending_approval' || booking.status === 'confirmed')
   const canApproveReject = isOwner && booking.status === 'pending_approval'
-  const isPending = cancelMutation.isPending || approveMutation.isPending || rejectMutation.isPending
+  const canDispute = (isRenter || isOwner) && booking.status !== 'pending_approval'
+  const isPending = cancelMutation.isPending || approveMutation.isPending || rejectMutation.isPending || disputeMutation.isPending
 
   return (
     <div className="max-w-md mx-auto p-4 space-y-4">
@@ -215,6 +230,15 @@ export default function BookingDetailPage() {
               {rejectMutation.isPending ? '处理中…' : '拒绝'}
             </button>
           </>
+        )}
+        {canDispute && (
+          <button
+            onClick={handleDispute}
+            disabled={isPending}
+            className="flex-1 border border-orange-300 text-orange-600 rounded-lg py-2.5 text-sm font-medium hover:bg-orange-50 disabled:opacity-50 transition-colors"
+          >
+            {disputeMutation.isPending ? '提交中…' : '发起纠纷'}
+          </button>
         )}
       </div>
     </div>

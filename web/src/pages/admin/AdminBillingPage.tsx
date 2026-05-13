@@ -3,12 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as billing from '../../api/billing'
 import { formatCents } from '../../utils/money'
 import { formatDateTime } from '../../utils/time'
-
-function currentPeriod(): string {
-  const d = new Date()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  return `${d.getFullYear()}-${m}`
-}
+import { currentPeriod } from '../../utils/period'
 
 export default function AdminBillingPage() {
   const [period, setPeriod] = useState(currentPeriod)

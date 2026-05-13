@@ -10,6 +10,8 @@ import VehiclesPage from './pages/me/VehiclesPage'
 import ProfilePage from './pages/me/ProfilePage'
 import NotificationsPage from './pages/me/NotificationsPage'
 import CreditPage from './pages/me/CreditPage'
+import MyDisputesPage from './pages/me/MyDisputesPage'
+import MyBillingPage from './pages/me/MyBillingPage'
 import FindSpotsPage from './pages/find/FindSpotsPage'
 import SpotDetailPage from './pages/find/SpotDetailPage'
 import MyBookingsPage from './pages/bookings/MyBookingsPage'
@@ -49,6 +51,8 @@ export default function App() {
             <Route path="/me/profile" element={<ProfilePage />} />
             <Route path="/me/notifications" element={<NotificationsPage />} />
             <Route path="/me/credit" element={<CreditPage />} />
+            <Route path="/me/disputes" element={<MyDisputesPage />} />
+            <Route path="/me/billing" element={<MyBillingPage />} />
             <Route path="/owner/spots" element={<MySpotsPage />} />
             <Route path="/owner/spots/:id/visitor-links" element={<VisitorLinksPage />} />
             <Route path="/owner/claims/new" element={<SubmitClaimPage />} />

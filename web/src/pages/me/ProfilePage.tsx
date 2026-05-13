@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { ApiHttpError } from '../../api/client'
 
 export default function ProfilePage() {
-  const { user } = useAuth()
+  const { user, refresh } = useAuth()
   const [nickname, setNickname] = useState(user?.nickname ?? '')
   const [avatarUrl, setAvatarUrl] = useState(user?.avatar_url ?? '')
   const [successMsg, setSuccessMsg] = useState('')
@@ -16,6 +16,7 @@ export default function ProfilePage() {
     onSuccess: () => {
       setSuccessMsg('保存成功')
       setErrorMsg('')
+      refresh()
       // Clear success message after 3s
       setTimeout(() => setSuccessMsg(''), 3000)
     },
