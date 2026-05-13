@@ -36,6 +36,7 @@ func NewDB(t *testing.T) *gorm.DB {
 func TruncateAll(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	tables := []string{
+		"audit_logs", "disputes", "notifications", "credit_events", "billing_records",
 		"visitor_links", "access_passes", "bookings",
 		"availability_rules", "spot_ownership_claims", "parking_spots",
 		"vehicles", "user_roles", "users",
