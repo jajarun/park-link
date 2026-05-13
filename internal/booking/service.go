@@ -2,6 +2,7 @@ package booking
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -13,6 +14,15 @@ import (
 	"github.com/majh/park-link/internal/user"
 )
 
+// Hooks holds optional lifecycle callbacks invoked after successful DB transitions.
+// Each hook receives a copy of the updated Booking. Hook errors are logged but
+// do not roll back the underlying business operation.
+type Hooks struct {
+	OnCompleted func(b Booking) error
+	OnOverdue   func(b Booking) error
+	OnNoShow    func(b Booking) error
+}
+
 // Service implements the booking domain logic.
 type Service struct {
 	bookings *BookingRepository
@@ -23,6 +33,7 @@ type Service struct {
 	vehicles *user.VehicleRepository
 	notifier notify.Notifier
 	db       *gorm.DB
+	hooks    Hooks
 
 	overdueRate             int64 // cents per hour
 	reminderLeadMinutes     int
@@ -55,6 +66,21 @@ func NewService(
 		overdueRate:             overdueRatePerHourCents,
 		reminderLeadMinutes:     reminderLeadMinutes,
 		visitorLinkDefaultHours: visitorLinkDefaultHours,
+	}
+}
+
+// SetHooks replaces the lifecycle hooks on this service. Call before any
+// bookings are processed; not safe for concurrent use.
+func (s *Service) SetHooks(h Hooks) { s.hooks = h }
+
+// runHook invokes fn(b) if fn is non-nil. Any error is logged; it is never
+// propagated to the caller so that hook failures stay non-fatal.
+func (s *Service) runHook(name string, fn func(Booking) error, b Booking) {
+	if fn == nil {
+		return
+	}
+	if err := fn(b); err != nil {
+		slog.Default().Error("booking hook", "name", name, "err", err)
 	}
 }
 
@@ -490,6 +516,7 @@ func (s *Service) MarkExit(passCode string) (*Booking, *AccessPass, error) {
 		return nil, nil, err
 	}
 
+	s.runHook("OnCompleted", s.hooks.OnCompleted, *b)
 	return b, pass, nil
 }
 
@@ -770,6 +797,8 @@ func (s *Service) RunOverdueSweep(now time.Time) (int, error) {
 			return count, err
 		}
 
+		s.runHook("OnOverdue", s.hooks.OnOverdue, *b)
+
 		// Notify renter and owner
 		s.sendNotify(b.RenterUserID, "booking_overdue", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 		sp, _ := s.spots.FindByID(b.SpotID)
@@ -808,12 +837,14 @@ func (s *Service) RunNoShowSweep(now time.Time) (int, error) {
 					return count, err
 				}
 			}
+			s.runHook("OnNoShow", s.hooks.OnNoShow, *b)
 		} else if b.Status == StatusPendingApproval {
 			b.Status = StatusRejected
 			b.CancelNote = "审批超时未处理"
 			if err := s.bookings.Update(b); err != nil {
 				return count, err
 			}
+			s.runHook("OnNoShow", s.hooks.OnNoShow, *b)
 		}
 		count++
 	}

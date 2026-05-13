@@ -3,6 +3,7 @@ package spot_test
 import (
 	"testing"
 
+	"github.com/majh/park-link/internal/audit"
 	"github.com/majh/park-link/internal/spot"
 	"github.com/majh/park-link/internal/testsupport"
 	"github.com/majh/park-link/internal/user"
@@ -14,7 +15,7 @@ func newSpotService(t *testing.T) (*spot.Service, *user.UserRepository) {
 	urepo := user.NewUserRepository(db)
 	svc := spot.NewService(
 		spot.NewSpotRepository(db), spot.NewClaimRepository(db), spot.NewRuleRepository(db),
-		urepo, db,
+		urepo, db, audit.NewNoopLogger(),
 	)
 	return svc, urepo
 }
@@ -190,7 +191,7 @@ func TestAdminSpotCreateImportDelete(t *testing.T) {
 		t.Fatalf("after import: %+v", got[0])
 	}
 	// delete unclaimed ok
-	if err := svc.DeleteSpot(s.ID); err != nil {
+	if err := svc.DeleteSpot(s.ID, 0); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	// delete claimed/confirmed blocked
@@ -201,7 +202,7 @@ func TestAdminSpotCreateImportDelete(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	m2, _ := svc.SearchSpots("M-2", "", "", 0)
-	if err := svc.DeleteSpot(m2[0].ID); err == nil {
+	if err := svc.DeleteSpot(m2[0].ID, 0); err == nil {
 		t.Fatal("expected delete of confirmed spot to fail")
 	}
 }

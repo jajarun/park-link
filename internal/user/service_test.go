@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/majh/park-link/internal/audit"
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
 	"github.com/majh/park-link/internal/platform/wechat"
 	"github.com/majh/park-link/internal/testsupport"
@@ -20,6 +21,7 @@ func newService(t *testing.T) *user.Service {
 		wechat.NewStubClient(),
 		pjwt.NewManager("test-secret", time.Hour),
 		100, // base credit score
+		audit.NewNoopLogger(),
 	)
 }
 
@@ -47,7 +49,7 @@ func TestWechatLogin_CreatesThenReuses(t *testing.T) {
 func TestWechatLogin_RejectsFrozen(t *testing.T) {
 	svc := newService(t)
 	u, _, _ := svc.WechatLogin(context.Background(), "bob")
-	if err := svc.SetStatus(u.ID, user.StatusFrozen); err != nil {
+	if err := svc.SetStatus(u.ID, user.StatusFrozen, 0); err != nil {
 		t.Fatalf("freeze: %v", err)
 	}
 	if _, _, err := svc.WechatLogin(context.Background(), "bob"); err == nil {
@@ -90,23 +92,23 @@ func TestVehicleLifecycle(t *testing.T) {
 func TestRoleAndStatusAdmin(t *testing.T) {
 	svc := newService(t)
 	u, _, _ := svc.WechatLogin(context.Background(), "dora")
-	if err := svc.GrantRole(u.ID, user.RoleOwner); err != nil {
+	if err := svc.GrantRole(u.ID, user.RoleOwner, 0); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
-	if err := svc.GrantRole(u.ID, "superuser"); err == nil {
+	if err := svc.GrantRole(u.ID, "superuser", 0); err == nil {
 		t.Fatal("expected invalid role to be rejected")
 	}
-	if err := svc.GrantRole(u.ID+999, user.RoleOwner); err == nil {
+	if err := svc.GrantRole(u.ID+999, user.RoleOwner, 0); err == nil {
 		t.Fatal("expected grant on missing user to fail")
 	}
 	got, _ := svc.GetByID(u.ID)
 	if !got.HasRole(user.RoleOwner) {
 		t.Fatal("expected owner role")
 	}
-	if err := svc.RevokeRole(u.ID, user.RoleOwner); err != nil {
+	if err := svc.RevokeRole(u.ID, user.RoleOwner, 0); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	if err := svc.SetStatus(u.ID, "weird"); err == nil {
+	if err := svc.SetStatus(u.ID, "weird", 0); err == nil {
 		t.Fatal("expected invalid status to be rejected")
 	}
 }

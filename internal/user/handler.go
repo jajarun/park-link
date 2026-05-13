@@ -183,7 +183,7 @@ func (h *Handler) grantRole(c *gin.Context) {
 		httpx.Error(c, httpx.BadRequest("invalid_body", "invalid request body"))
 		return
 	}
-	if err := h.svc.GrantRole(id, req.Role); err != nil {
+	if err := h.svc.GrantRole(id, req.Role, currentUser(c).ID); err != nil {
 		httpx.Error(c, err)
 		return
 	}
@@ -195,7 +195,7 @@ func (h *Handler) revokeRole(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.svc.RevokeRole(id, c.Param("role")); err != nil {
+	if err := h.svc.RevokeRole(id, c.Param("role"), currentUser(c).ID); err != nil {
 		httpx.Error(c, err)
 		return
 	}
@@ -214,7 +214,7 @@ func (h *Handler) setStatus(c *gin.Context) {
 		httpx.Error(c, httpx.BadRequest("invalid_body", "invalid request body"))
 		return
 	}
-	if err := h.svc.SetStatus(id, req.Status); err != nil {
+	if err := h.svc.SetStatus(id, req.Status, currentUser(c).ID); err != nil {
 		httpx.Error(c, err)
 		return
 	}

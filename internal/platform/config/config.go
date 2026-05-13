@@ -32,6 +32,12 @@ type Config struct {
 	ReminderLeadMinutes     int   // 结束前多少分钟发提醒
 	VisitorLinkDefaultHours int   // 访客链接默认有效小时数
 	CronIntervalSeconds     int   // 定时任务扫描间隔（秒）
+
+	// 信用分扣减档（负数；可由 admin 在 manual_adjust 里另行调整）
+	CreditDeltaRenterOverdue int
+	CreditDeltaRenterNoShow  int
+	CreditDeltaOwnerDefault  int
+	CreditBaseScore          int // 与 P1 的 base score 一致；默认 100
 }
 
 func Load() (Config, error) {
@@ -64,6 +70,18 @@ func Load() (Config, error) {
 	}
 	if c.CronIntervalSeconds, err = strconv.Atoi(getenv("CRON_INTERVAL_SECONDS", "60")); err != nil {
 		return Config{}, fmt.Errorf("invalid CRON_INTERVAL_SECONDS: %w", err)
+	}
+	if c.CreditDeltaRenterOverdue, err = strconv.Atoi(getenv("CREDIT_DELTA_RENTER_OVERDUE", "-10")); err != nil {
+		return Config{}, fmt.Errorf("invalid CREDIT_DELTA_RENTER_OVERDUE: %w", err)
+	}
+	if c.CreditDeltaRenterNoShow, err = strconv.Atoi(getenv("CREDIT_DELTA_RENTER_NO_SHOW", "-5")); err != nil {
+		return Config{}, fmt.Errorf("invalid CREDIT_DELTA_RENTER_NO_SHOW: %w", err)
+	}
+	if c.CreditDeltaOwnerDefault, err = strconv.Atoi(getenv("CREDIT_DELTA_OWNER_DEFAULT", "-10")); err != nil {
+		return Config{}, fmt.Errorf("invalid CREDIT_DELTA_OWNER_DEFAULT: %w", err)
+	}
+	if c.CreditBaseScore, err = strconv.Atoi(getenv("CREDIT_BASE_SCORE", "100")); err != nil {
+		return Config{}, fmt.Errorf("invalid CREDIT_BASE_SCORE: %w", err)
 	}
 
 	if c.DatabaseDSN == "" {

@@ -2,7 +2,9 @@ package user
 
 import (
 	"context"
+	"log/slog"
 
+	"github.com/majh/park-link/internal/audit"
 	"github.com/majh/park-link/internal/platform/httpx"
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
 	"github.com/majh/park-link/internal/platform/wechat"
@@ -14,10 +16,11 @@ type Service struct {
 	wechat    wechat.Client
 	jwt       *pjwt.Manager
 	baseScore int
+	audit     audit.Logger
 }
 
-func NewService(users *UserRepository, vehicles *VehicleRepository, wc wechat.Client, jm *pjwt.Manager, baseScore int) *Service {
-	return &Service{users: users, vehicles: vehicles, wechat: wc, jwt: jm, baseScore: baseScore}
+func NewService(users *UserRepository, vehicles *VehicleRepository, wc wechat.Client, jm *pjwt.Manager, baseScore int, auditLog audit.Logger) *Service {
+	return &Service{users: users, vehicles: vehicles, wechat: wc, jwt: jm, baseScore: baseScore, audit: auditLog}
 }
 
 // WechatLogin exchanges an OAuth code for a WeChat profile, finds or creates the
@@ -127,34 +130,52 @@ func (s *Service) DeleteVehicle(id, userID uint) error {
 func validRole(role string) bool { return role == RoleOwner || role == RoleAdmin }
 func validStatus(s string) bool  { return s == StatusActive || s == StatusFrozen }
 
-func (s *Service) GrantRole(targetID uint, role string) error {
+func (s *Service) GrantRole(targetID uint, role string, actorUserID uint) error {
 	if !validRole(role) {
 		return httpx.BadRequest("invalid_role", "role must be owner or admin")
 	}
 	if _, err := s.GetByID(targetID); err != nil {
 		return err
 	}
-	return s.users.AddRole(targetID, role)
+	if err := s.users.AddRole(targetID, role); err != nil {
+		return err
+	}
+	if err := s.audit.Log(context.Background(), actorUserID, "user.grant_role", "user", targetID, role); err != nil {
+		slog.Error("audit log failed", "action", "user.grant_role", "err", err)
+	}
+	return nil
 }
 
-func (s *Service) RevokeRole(targetID uint, role string) error {
+func (s *Service) RevokeRole(targetID uint, role string, actorUserID uint) error {
 	if !validRole(role) {
 		return httpx.BadRequest("invalid_role", "role must be owner or admin")
 	}
 	if _, err := s.GetByID(targetID); err != nil {
 		return err
 	}
-	return s.users.RemoveRole(targetID, role)
+	if err := s.users.RemoveRole(targetID, role); err != nil {
+		return err
+	}
+	if err := s.audit.Log(context.Background(), actorUserID, "user.revoke_role", "user", targetID, role); err != nil {
+		slog.Error("audit log failed", "action", "user.revoke_role", "err", err)
+	}
+	return nil
 }
 
-func (s *Service) SetStatus(targetID uint, status string) error {
+func (s *Service) SetStatus(targetID uint, status string, actorUserID uint) error {
 	if !validStatus(status) {
 		return httpx.BadRequest("invalid_status", "status must be active or frozen")
 	}
 	if _, err := s.GetByID(targetID); err != nil {
 		return err
 	}
-	return s.users.SetStatus(targetID, status)
+	if err := s.users.SetStatus(targetID, status); err != nil {
+		return err
+	}
+	if err := s.audit.Log(context.Background(), actorUserID, "user.set_status", "user", targetID, status); err != nil {
+		slog.Error("audit log failed", "action", "user.set_status", "err", err)
+	}
+	return nil
 }
 
 func (s *Service) Search(q string, limit int) ([]User, error) {
