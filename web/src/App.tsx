@@ -21,6 +21,9 @@ import VisitorLinksPage from './pages/owner/VisitorLinksPage'
 import VisitorPublicPage from './pages/visitor/VisitorPublicPage'
 import VisitorPassPage from './pages/visitor/VisitorPassPage'
 import AdminDashboardPage from './pages/admin/AdminDashboardPage'
+import AdminUsersPage from './pages/admin/AdminUsersPage'
+import AdminSpotsPage from './pages/admin/AdminSpotsPage'
+import AdminClaimsPage from './pages/admin/AdminClaimsPage'
 
 export default function App() {
   return (
@@ -50,9 +53,9 @@ export default function App() {
         <Route element={<RequireAdmin />}>
           <Route element={<AdminShell />}>
             <Route path="/admin" element={<AdminDashboardPage />} />
-            <Route path="/admin/users" element={<div className="p-4">占位</div>} />
-            <Route path="/admin/spots" element={<div className="p-4">占位</div>} />
-            <Route path="/admin/claims" element={<div className="p-4">占位</div>} />
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+            <Route path="/admin/spots" element={<AdminSpotsPage />} />
+            <Route path="/admin/claims" element={<AdminClaimsPage />} />
             <Route path="/admin/bookings" element={<div className="p-4">占位</div>} />
             <Route path="/admin/passes" element={<div className="p-4">占位</div>} />
             <Route path="/admin/billing" element={<div className="p-4">占位</div>} />
