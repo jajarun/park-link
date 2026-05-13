@@ -7,23 +7,40 @@ import (
 
 	"github.com/majh/park-link/internal/platform/httpx"
 	pjwt "github.com/majh/park-link/internal/platform/jwt"
-	"github.com/majh/park-link/internal/user"
 )
 
-const currentUserKey = "currentUser"
+// CurrentUserKey is the gin context key under which RequireAuth stores the
+// authenticated user. Handlers in other packages can use this to retrieve it
+// without creating an import cycle.
+const CurrentUserKey = "currentUser"
 
-// Auth bundles the dependencies needed to authenticate requests.
+// AuthUser is the minimal interface that the middleware needs from a user record.
+// Any concrete user type that implements these three methods can be stored in
+// the gin context and later retrieved via CurrentUser[T].
+type AuthUser interface {
+	GetID() uint
+	GetStatus() string
+	HasRole(role string) bool
+}
+
+// UserFinder is a function that looks up a user by ID and returns an AuthUser.
+// Callers wrap their concrete repository/service to satisfy this type.
+type UserFinder func(id uint) (AuthUser, error)
+
+// Auth bundles the JWT manager and the user-finder needed to authenticate
+// incoming requests.
 type Auth struct {
-	jwt   *pjwt.Manager
-	users *user.UserRepository
+	jwt    *pjwt.Manager
+	finder UserFinder
 }
 
-func NewAuth(jm *pjwt.Manager, users *user.UserRepository) *Auth {
-	return &Auth{jwt: jm, users: users}
+// NewAuth constructs an Auth middleware helper.
+func NewAuth(jm *pjwt.Manager, finder UserFinder) *Auth {
+	return &Auth{jwt: jm, finder: finder}
 }
 
-// RequireAuth rejects requests without a valid bearer token or for frozen users,
-// and stores the loaded *user.User in the context.
+// RequireAuth rejects requests that lack a valid bearer token or belong to
+// frozen accounts. It stores the AuthUser in the gin context.
 func (a *Auth) RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h := c.GetHeader("Authorization")
@@ -39,7 +56,7 @@ func (a *Auth) RequireAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		u, err := a.users.FindByID(uid)
+		u, err := a.finder(uid)
 		if err != nil {
 			httpx.Error(c, err)
 			c.Abort()
@@ -50,20 +67,21 @@ func (a *Auth) RequireAuth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		if u.Status == user.StatusFrozen {
+		if u.GetStatus() == "frozen" {
 			httpx.Error(c, httpx.Forbidden("account_frozen", "account is frozen"))
 			c.Abort()
 			return
 		}
-		c.Set(currentUserKey, u)
+		c.Set(CurrentUserKey, u)
 		c.Next()
 	}
 }
 
-// RequireRole must be chained after RequireAuth.
+// RequireRole must be chained after RequireAuth. It rejects users that do not
+// possess the given role.
 func (a *Auth) RequireRole(role string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		u := CurrentUser(c)
+		u := currentAuthUser(c)
 		if u == nil || !u.HasRole(role) {
 			httpx.Error(c, httpx.Forbidden("forbidden", "insufficient permissions"))
 			c.Abort()
@@ -73,12 +91,12 @@ func (a *Auth) RequireRole(role string) gin.HandlerFunc {
 	}
 }
 
-// CurrentUser returns the authenticated user, or nil if RequireAuth did not run.
-func CurrentUser(c *gin.Context) *user.User {
-	v, ok := c.Get(currentUserKey)
+// currentAuthUser retrieves the AuthUser stored by RequireAuth, or nil.
+func currentAuthUser(c *gin.Context) AuthUser {
+	v, ok := c.Get(CurrentUserKey)
 	if !ok {
 		return nil
 	}
-	u, _ := v.(*user.User)
+	u, _ := v.(AuthUser)
 	return u
 }

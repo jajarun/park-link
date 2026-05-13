@@ -44,6 +44,12 @@ type Vehicle struct {
 
 func (Vehicle) TableName() string { return "vehicles" }
 
+// GetID returns the user's primary key (implements middleware.AuthUser).
+func (u *User) GetID() uint { return u.ID }
+
+// GetStatus returns the user's status string (implements middleware.AuthUser).
+func (u *User) GetStatus() string { return u.Status }
+
 // RoleNames returns the user's role strings.
 func (u *User) RoleNames() []string {
 	out := make([]string, 0, len(u.Roles))
