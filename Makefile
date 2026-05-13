@@ -13,4 +13,4 @@ build:
 	go build -o bin/server ./cmd/server
 
 test:
-	go test ./...
+	go test ./... -p 1 -count=1

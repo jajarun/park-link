@@ -23,6 +23,8 @@ make test
 
 未设置 `TEST_DATABASE_DSN` / `TEST_MIGRATE_DSN` 时，依赖数据库的测试会被跳过。
 
+测试套件必须串行运行（`-p 1`），因为所有测试包共用同一个 MySQL 数据库，并行执行会在 `TruncateAll` 上互相干扰；`make test` 已带上该参数。
+
 ## 微信登录（开发）
 
 `.env` 里 `WECHAT_STUB=true` 时，`POST /api/auth/wechat/login` 的 `code` 会被映射成
