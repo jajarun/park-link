@@ -6,11 +6,15 @@
 ## 本地开发
 
 ```bash
-cp .env.example .env          # 按需修改
-make db-up                    # 起 MySQL（docker compose）
-set -a; source .env; set +a   # 加载环境变量
-make run                      # 启动后端，监听 :8080
+make db-up                    # 起 MySQL（docker compose；本机已有 MySQL 时可跳过）
+make run-env                  # 自动加载 .env（不存在则从 .env.example 复制）并启动后端
+# 或：手动加载后启动
+# cp .env.example .env
+# set -a; source .env; set +a
+# make run
 ```
+
+后端监听 `:8080`。`.env.example` 里的 DSN 等值都已加引号，可直接 `source`。
 
 ## 测试
 
