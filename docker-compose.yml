@@ -1,0 +1,16 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: parklink
+      MYSQL_USER: parklink
+      MYSQL_PASSWORD: parklink
+    ports:
+      - "3306:3306"
+    command: ["--default-authentication-plugin=mysql_native_password"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uparklink", "-pparklink"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
