@@ -2,6 +2,7 @@ package booking
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"gorm.io/gorm"
@@ -14,15 +15,14 @@ import (
 
 // Service implements the booking domain logic.
 type Service struct {
-	bookings  *BookingRepository
-	passes    *PassRepository
-	links     *VisitorLinkRepository
-	spots     *spot.SpotRepository
-	rules     *spot.RuleRepository
-	vehicles  *user.VehicleRepository
-	users     *user.UserRepository
-	notifier  notify.Notifier
-	db        *gorm.DB
+	bookings *BookingRepository
+	passes   *PassRepository
+	links    *VisitorLinkRepository
+	spots    *spot.SpotRepository
+	rules    *spot.RuleRepository
+	vehicles *user.VehicleRepository
+	notifier notify.Notifier
+	db       *gorm.DB
 
 	overdueRate             int64 // cents per hour
 	reminderLeadMinutes     int
@@ -37,7 +37,6 @@ func NewService(
 	spots *spot.SpotRepository,
 	rules *spot.RuleRepository,
 	vehicles *user.VehicleRepository,
-	users *user.UserRepository,
 	notifier notify.Notifier,
 	db *gorm.DB,
 	overdueRatePerHourCents int64,
@@ -51,7 +50,6 @@ func NewService(
 		spots:                   spots,
 		rules:                   rules,
 		vehicles:                vehicles,
-		users:                   users,
 		notifier:                notifier,
 		db:                      db,
 		overdueRate:             overdueRatePerHourCents,
@@ -231,10 +229,10 @@ func (s *Service) CreateBooking(renterUserID, spotID, vehicleID uint, start, end
 
 	// Notifications
 	if matchedRule.DealMode == spot.DealAuto {
-		s.sendNotify(renterUserID, "booking_confirmed", map[string]string{"booking_id": uintToStr(b.ID)}, "")
-		s.sendNotify(sp.OwnerUserID, "spot_booked", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+		s.sendNotify(renterUserID, "booking_confirmed", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
+		s.sendNotify(sp.OwnerUserID, "spot_booked", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 	} else {
-		s.sendNotify(sp.OwnerUserID, "booking_approval_request", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+		s.sendNotify(sp.OwnerUserID, "booking_approval_request", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 	}
 
 	return &b, pass, nil
@@ -315,7 +313,7 @@ func (s *Service) ApproveBooking(ownerUserID, bookingID uint) (*Booking, *Access
 		return nil, nil, err
 	}
 
-	s.sendNotify(b.RenterUserID, "booking_approved", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+	s.sendNotify(b.RenterUserID, "booking_approved", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 	return b, pass, nil
 }
 
@@ -347,7 +345,7 @@ func (s *Service) RejectBooking(ownerUserID, bookingID uint, note string) (*Book
 		return nil, err
 	}
 
-	s.sendNotify(b.RenterUserID, "booking_rejected", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+	s.sendNotify(b.RenterUserID, "booking_rejected", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 	return b, nil
 }
 
@@ -409,7 +407,7 @@ func (s *Service) CancelBooking(actorUserID uint, isAdmin bool, bookingID uint, 
 		return nil, err
 	}
 
-	s.sendNotify(ownerUserID, "booking_cancelled", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+	s.sendNotify(ownerUserID, "booking_cancelled", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 	return b, nil
 }
 
@@ -773,10 +771,10 @@ func (s *Service) RunOverdueSweep(now time.Time) (int, error) {
 		}
 
 		// Notify renter and owner
-		s.sendNotify(b.RenterUserID, "booking_overdue", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+		s.sendNotify(b.RenterUserID, "booking_overdue", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 		sp, _ := s.spots.FindByID(b.SpotID)
 		if sp != nil {
-			s.sendNotify(sp.OwnerUserID, "booking_overdue_owner", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+			s.sendNotify(sp.OwnerUserID, "booking_overdue_owner", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 		}
 		count++
 	}
@@ -850,7 +848,7 @@ func (s *Service) RunReminders(now time.Time) (int, error) {
 	count := 0
 	for i := range candidates {
 		b := &candidates[i]
-		s.sendNotify(b.RenterUserID, "booking_ending_soon", map[string]string{"booking_id": uintToStr(b.ID)}, "")
+		s.sendNotify(b.RenterUserID, "booking_ending_soon", map[string]string{"booking_id": strconv.FormatUint(uint64(b.ID), 10)}, "")
 		b.ReminderSent = true
 		if err := s.bookings.Update(b); err != nil {
 			return count, err
@@ -858,21 +856,4 @@ func (s *Service) RunReminders(now time.Time) (int, error) {
 		count++
 	}
 	return count, nil
-}
-
-// uintToStr converts uint to string without importing strconv in every call.
-func uintToStr(n uint) string {
-	if n == 0 {
-		return "0"
-	}
-	buf := make([]byte, 0, 20)
-	for n > 0 {
-		buf = append(buf, byte('0'+n%10))
-		n /= 10
-	}
-	// reverse
-	for i, j := 0, len(buf)-1; i < j; i, j = i+1, j-1 {
-		buf[i], buf[j] = buf[j], buf[i]
-	}
-	return string(buf)
 }

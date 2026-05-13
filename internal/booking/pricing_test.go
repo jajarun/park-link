@@ -10,7 +10,9 @@ import (
 
 func mustTime(s string) time.Time {
 	t, err := time.Parse("2006-01-02 15:04", s)
-	if err != nil { panic(err) }
+	if err != nil {
+		panic(err)
+	}
 	return t.UTC()
 }
 
@@ -60,8 +62,14 @@ func TestOverdueSurcharge(t *testing.T) {
 
 func TestRandomCode(t *testing.T) {
 	a, err := booking.RandomCode(16)
-	if err != nil { t.Fatalf("err: %v", err) }
-	if len(a) != 32 { t.Fatalf("len = %d, want 32", len(a)) }
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if len(a) != 32 {
+		t.Fatalf("len = %d, want 32", len(a))
+	}
 	b, _ := booking.RandomCode(16)
-	if a == b { t.Fatal("expected distinct codes") }
+	if a == b {
+		t.Fatal("expected distinct codes")
+	}
 }

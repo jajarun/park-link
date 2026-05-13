@@ -66,7 +66,7 @@ func main() {
 	bookingSvc := booking.NewService(
 		booking.NewBookingRepository(db), booking.NewPassRepository(db), booking.NewVisitorLinkRepository(db),
 		spot.NewSpotRepository(db), spot.NewRuleRepository(db),
-		user.NewVehicleRepository(db), userRepo,
+		user.NewVehicleRepository(db),
 		notifier, db,
 		cfg.OverdueRatePerHourCents, cfg.ReminderLeadMinutes, cfg.VisitorLinkDefaultHours,
 	)

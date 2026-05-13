@@ -37,7 +37,7 @@ func newTestServer(t *testing.T) (*gin.Engine, *user.Service, *gorm.DB, *spot.Se
 	bsvc := booking.NewService(
 		booking.NewBookingRepository(db), booking.NewPassRepository(db), booking.NewVisitorLinkRepository(db),
 		spot.NewSpotRepository(db), spot.NewRuleRepository(db),
-		user.NewVehicleRepository(db), userRepo,
+		user.NewVehicleRepository(db),
 		notifier, db,
 		1000, 30, 24,
 	)
@@ -272,7 +272,9 @@ func TestSpotClaimAndAvailabilityFlow(t *testing.T) {
 	}
 	var availResp struct {
 		Data []struct {
-			Spot         struct{ ID uint `json:"id"` } `json:"spot"`
+			Spot struct {
+				ID uint `json:"id"`
+			} `json:"spot"`
 			MatchedRules []any `json:"matched_rules"`
 		} `json:"data"`
 	}
@@ -429,7 +431,9 @@ func TestBookingAutoFlow(t *testing.T) {
 	}
 	var enterResp struct {
 		Data struct {
-			Booking struct{ Status string `json:"status"` } `json:"booking"`
+			Booking struct {
+				Status string `json:"status"`
+			} `json:"booking"`
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &enterResp)
@@ -444,7 +448,9 @@ func TestBookingAutoFlow(t *testing.T) {
 	}
 	var exitResp struct {
 		Data struct {
-			Booking struct{ Status string `json:"status"` } `json:"booking"`
+			Booking struct {
+				Status string `json:"status"`
+			} `json:"booking"`
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &exitResp)
@@ -498,8 +504,12 @@ func TestBookingAutoFlow(t *testing.T) {
 	}
 	var approvedResp struct {
 		Data struct {
-			Booking struct{ Status string `json:"status"` } `json:"booking"`
-			Pass    *struct{ PassCode string `json:"pass_code"` } `json:"pass"`
+			Booking struct {
+				Status string `json:"status"`
+			} `json:"booking"`
+			Pass *struct {
+				PassCode string `json:"pass_code"`
+			} `json:"pass"`
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &approvedResp)
@@ -527,7 +537,9 @@ func TestBookingCancel(t *testing.T) {
 		t.Fatalf("add vehicle: %d %s", w.Code, w.Body.String())
 	}
 	var vResp struct {
-		Data struct{ ID uint `json:"id"` } `json:"data"`
+		Data struct {
+			ID uint `json:"id"`
+		} `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &vResp)
 
@@ -543,8 +555,12 @@ func TestBookingCancel(t *testing.T) {
 	}
 	var br struct {
 		Data struct {
-			Booking struct{ ID uint `json:"id"` } `json:"booking"`
-			Pass    *struct{ PassCode string `json:"pass_code"` } `json:"pass"`
+			Booking struct {
+				ID uint `json:"id"`
+			} `json:"booking"`
+			Pass *struct {
+				PassCode string `json:"pass_code"`
+			} `json:"pass"`
 		} `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &br)
@@ -557,7 +573,9 @@ func TestBookingCancel(t *testing.T) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body.String())
 	}
 	var cancelResp struct {
-		Data struct{ Status string `json:"status"` } `json:"data"`
+		Data struct {
+			Status string `json:"status"`
+		} `json:"data"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &cancelResp)
 	if cancelResp.Data.Status != "cancelled" {

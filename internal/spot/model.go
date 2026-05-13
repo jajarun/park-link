@@ -37,7 +37,7 @@ const (
 )
 
 type ParkingSpot struct {
-	ID              uint   `gorm:"primaryKey"`
+	ID              uint `gorm:"primaryKey"`
 	Code            string
 	Area            string
 	RefOwnerName    string `gorm:"column:ref_owner_name"`
@@ -51,9 +51,9 @@ type ParkingSpot struct {
 func (ParkingSpot) TableName() string { return "parking_spots" }
 
 type SpotOwnershipClaim struct {
-	ID             uint   `gorm:"primaryKey"`
-	SpotID         uint   `gorm:"column:spot_id"`
-	UserID         uint   `gorm:"column:user_id"`
+	ID             uint `gorm:"primaryKey"`
+	SpotID         uint `gorm:"column:spot_id"`
+	UserID         uint `gorm:"column:user_id"`
 	Proof          string
 	Status         string
 	ReviewerUserID uint       `gorm:"column:reviewer_user_id"`
@@ -65,8 +65,8 @@ type SpotOwnershipClaim struct {
 func (SpotOwnershipClaim) TableName() string { return "spot_ownership_claims" }
 
 type AvailabilityRule struct {
-	ID            uint   `gorm:"primaryKey"`
-	SpotID        uint   `gorm:"column:spot_id"`
+	ID            uint `gorm:"primaryKey"`
+	SpotID        uint `gorm:"column:spot_id"`
 	Kind          string
 	Weekday       int
 	StartMinute   int        `gorm:"column:start_minute"`

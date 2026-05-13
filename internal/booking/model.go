@@ -45,7 +45,7 @@ type Booking struct {
 	StartAt          time.Time `gorm:"column:start_at"`
 	EndAt            time.Time `gorm:"column:end_at"`
 	Status           string
-	RuleID           uint       `gorm:"column:rule_id"`
+	RuleID           uint `gorm:"column:rule_id"`
 	Unit             string
 	UnitPriceCents   int64      `gorm:"column:unit_price_cents"`
 	DurationMinutes  int        `gorm:"column:duration_minutes"`
@@ -63,10 +63,10 @@ type Booking struct {
 func (Booking) TableName() string { return "bookings" }
 
 type AccessPass struct {
-	ID        uint   `gorm:"primaryKey"`
-	BookingID uint   `gorm:"column:booking_id"`
-	SpotCode  string `gorm:"column:spot_code"`
-	PlateNo   string `gorm:"column:plate_no"`
+	ID        uint      `gorm:"primaryKey"`
+	BookingID uint      `gorm:"column:booking_id"`
+	SpotCode  string    `gorm:"column:spot_code"`
+	PlateNo   string    `gorm:"column:plate_no"`
 	ValidFrom time.Time `gorm:"column:valid_from"`
 	ValidTo   time.Time `gorm:"column:valid_to"`
 	PassCode  string    `gorm:"column:pass_code"`
@@ -77,7 +77,7 @@ type AccessPass struct {
 func (AccessPass) TableName() string { return "access_passes" }
 
 type VisitorLink struct {
-	ID            uint   `gorm:"primaryKey"`
+	ID            uint `gorm:"primaryKey"`
 	Token         string
 	SpotID        uint      `gorm:"column:spot_id"`
 	CreatorUserID uint      `gorm:"column:creator_user_id"`

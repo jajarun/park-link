@@ -57,7 +57,6 @@ func newFixture(t *testing.T) *testFixture {
 		spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db),
 		user.NewVehicleRepository(db),
-		user.NewUserRepository(db),
 		fn,
 		db,
 		1000, // overdue rate per hour cents
@@ -94,14 +93,14 @@ func newFixture(t *testing.T) *testFixture {
 	startAt := time.Date(2030, 6, 1, 8, 0, 0, 0, time.UTC)
 	endAt := time.Date(2030, 6, 1, 20, 0, 0, 0, time.UTC)
 	rule := &spot.AvailabilityRule{
-		SpotID:   sp.ID,
-		Kind:     spot.RuleOneOff,
-		StartAt:  &startAt,
-		EndAt:    &endAt,
-		DealMode: spot.DealAuto,
-		Unit:     spot.UnitHour,
+		SpotID:     sp.ID,
+		Kind:       spot.RuleOneOff,
+		StartAt:    &startAt,
+		EndAt:      &endAt,
+		DealMode:   spot.DealAuto,
+		Unit:       spot.UnitHour,
 		PriceCents: 500,
-		Status:   spot.SpotActive,
+		Status:     spot.SpotActive,
 	}
 	_ = rr.Create(rule)
 
@@ -184,7 +183,7 @@ func TestCreateBooking_Approval(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	start := time.Date(2030, 7, 1, 9, 0, 0, 0, time.UTC)
@@ -263,7 +262,7 @@ func TestCreateBooking_SpotUnavailable(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	_, _, err := svc.CreateBooking(renter.ID, sp.ID, vehicle.ID,
@@ -317,7 +316,7 @@ func TestApproveBooking(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	start := time.Date(2030, 8, 1, 9, 0, 0, 0, time.UTC)
@@ -393,7 +392,7 @@ func TestApproveBooking_SlotTaken(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	start := time.Date(2030, 9, 1, 9, 0, 0, 0, time.UTC)
@@ -448,7 +447,7 @@ func TestRejectBooking(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	start := time.Date(2030, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -638,7 +637,7 @@ func TestMarkExit_Overdue(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	outB, _, err := svc.MarkExit(pass.PassCode)
@@ -733,7 +732,7 @@ func TestGetVisitorLink_Expired(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	_, _, err := svc.GetVisitorLink("tok-expired")
@@ -766,7 +765,7 @@ func TestGetVisitorLink_Overused(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	_, _, err := svc.GetVisitorLink("tok-overused")
@@ -799,7 +798,7 @@ func TestGetVisitorLink_Disabled(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	_, _, err := svc.GetVisitorLink("tok-disabled")
@@ -954,7 +953,7 @@ func TestRunOverdueSweep(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	n, err := svc.RunOverdueSweep(now)
@@ -1019,7 +1018,7 @@ func TestRunNoShowSweep(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	n, err := svc.RunNoShowSweep(now)
@@ -1071,7 +1070,7 @@ func TestRunExpirePasses(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	n, err := svc.RunExpirePasses(now)
@@ -1120,7 +1119,7 @@ func TestRunReminders(t *testing.T) {
 		booking.NewBookingRepository(db), booking.NewPassRepository(db),
 		booking.NewVisitorLinkRepository(db), spot.NewSpotRepository(db),
 		spot.NewRuleRepository(db), user.NewVehicleRepository(db),
-		user.NewUserRepository(db), fn, db, 1000, 30, 24,
+		fn, db, 1000, 30, 24,
 	)
 
 	n, err := svc.RunReminders(now)
