@@ -264,7 +264,7 @@ func (h *Handler) listMyBookings(c *gin.Context) {
 }
 
 func (h *Handler) getBooking(c *gin.Context) {
-	id, ok := parseID(c, ":id")
+	id, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
@@ -277,7 +277,7 @@ func (h *Handler) getBooking(c *gin.Context) {
 }
 
 func (h *Handler) cancelBooking(c *gin.Context) {
-	id, ok := parseID(c, ":id")
+	id, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
@@ -294,7 +294,7 @@ func (h *Handler) cancelBooking(c *gin.Context) {
 }
 
 func (h *Handler) approveBooking(c *gin.Context) {
-	id, ok := parseID(c, ":id")
+	id, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
@@ -307,7 +307,7 @@ func (h *Handler) approveBooking(c *gin.Context) {
 }
 
 func (h *Handler) rejectBooking(c *gin.Context) {
-	id, ok := parseID(c, ":id")
+	id, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
@@ -324,7 +324,7 @@ func (h *Handler) rejectBooking(c *gin.Context) {
 }
 
 func (h *Handler) createVisitorLink(c *gin.Context) {
-	spotID, ok := parseID(c, ":id")
+	spotID, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
@@ -345,7 +345,7 @@ func (h *Handler) createVisitorLink(c *gin.Context) {
 }
 
 func (h *Handler) listVisitorLinks(c *gin.Context) {
-	spotID, ok := parseID(c, ":id")
+	spotID, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
@@ -362,7 +362,7 @@ func (h *Handler) listVisitorLinks(c *gin.Context) {
 }
 
 func (h *Handler) disableVisitorLink(c *gin.Context) {
-	id, ok := parseID(c, ":id")
+	id, ok := parseID(c, "id")
 	if !ok {
 		return
 	}
