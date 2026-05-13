@@ -158,5 +158,5 @@ func (r *RuleRepository) ListBySpot(spotID uint) ([]AvailabilityRule, error) {
 
 func (r *RuleRepository) ListActiveBySpot(spotID uint) ([]AvailabilityRule, error) {
 	var out []AvailabilityRule
-	return out, r.db.Where("spot_id = ? AND status = ?", spotID, SpotActive).Find(&out).Error
+	return out, r.db.Where("spot_id = ? AND status = ?", spotID, SpotActive).Order("id ASC").Find(&out).Error
 }

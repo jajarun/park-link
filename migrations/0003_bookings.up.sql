@@ -1,0 +1,60 @@
+CREATE TABLE bookings (
+  id                 BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  spot_id            BIGINT UNSIGNED NOT NULL,
+  renter_user_id     BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  vehicle_id         BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  visitor_name       VARCHAR(64)  NOT NULL DEFAULT '',
+  visitor_phone      VARCHAR(32)  NOT NULL DEFAULT '',
+  visitor_plate      VARCHAR(16)  NOT NULL DEFAULT '',
+  source             VARCHAR(16)  NOT NULL,
+  start_at           DATETIME     NOT NULL,
+  end_at             DATETIME     NOT NULL,
+  status             VARCHAR(16)  NOT NULL,
+  rule_id            BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  unit               VARCHAR(16)  NOT NULL DEFAULT '',
+  unit_price_cents   BIGINT       NOT NULL DEFAULT 0,
+  duration_minutes   INT          NOT NULL DEFAULT 0,
+  amount_cents       BIGINT       NOT NULL DEFAULT 0,
+  overdue_rate_cents BIGINT       NOT NULL DEFAULT 0,
+  deal_mode          VARCHAR(16)  NOT NULL DEFAULT '',
+  entered_at         DATETIME     NULL,
+  exited_at          DATETIME     NULL,
+  reminder_sent      TINYINT      NOT NULL DEFAULT 0,
+  cancel_note        VARCHAR(255) NOT NULL DEFAULT '',
+  created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_bookings_spot (spot_id),
+  KEY idx_bookings_renter (renter_user_id),
+  KEY idx_bookings_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE access_passes (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  booking_id  BIGINT UNSIGNED NOT NULL,
+  spot_code   VARCHAR(32)  NOT NULL,
+  plate_no    VARCHAR(16)  NOT NULL,
+  valid_from  DATETIME     NOT NULL,
+  valid_to    DATETIME     NOT NULL,
+  pass_code   VARCHAR(32)  NOT NULL,
+  status      VARCHAR(16)  NOT NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_access_passes_code (pass_code),
+  KEY idx_access_passes_booking (booking_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE visitor_links (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  token           VARCHAR(40)  NOT NULL,
+  spot_id         BIGINT UNSIGNED NOT NULL,
+  creator_user_id BIGINT UNSIGNED NOT NULL,
+  max_uses        INT          NOT NULL DEFAULT 1,
+  used_count      INT          NOT NULL DEFAULT 0,
+  expires_at      DATETIME     NOT NULL,
+  status          VARCHAR(16)  NOT NULL DEFAULT 'active',
+  created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_visitor_links_token (token),
+  KEY idx_visitor_links_spot (spot_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

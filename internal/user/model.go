@@ -11,13 +11,13 @@ const (
 )
 
 type User struct {
-	ID            uint      `gorm:"primaryKey"`
-	WechatOpenID  string    `gorm:"column:wechat_openid"`
-	WechatUnionID string    `gorm:"column:wechat_unionid"`
+	ID            uint   `gorm:"primaryKey"`
+	WechatOpenID  string `gorm:"column:wechat_openid"`
+	WechatUnionID string `gorm:"column:wechat_unionid"`
 	Nickname      string
-	AvatarURL     string    `gorm:"column:avatar_url"`
+	AvatarURL     string `gorm:"column:avatar_url"`
 	Status        string
-	CreditScore   int       `gorm:"column:credit_score"`
+	CreditScore   int `gorm:"column:credit_score"`
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	Roles         []UserRole `gorm:"foreignKey:UserID"`

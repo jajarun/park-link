@@ -35,7 +35,9 @@ type vehicleView struct {
 	Note    string `json:"note"`
 }
 
-func toVehicleView(v *Vehicle) vehicleView { return vehicleView{ID: v.ID, PlateNo: v.PlateNo, Note: v.Note} }
+func toVehicleView(v *Vehicle) vehicleView {
+	return vehicleView{ID: v.ID, PlateNo: v.PlateNo, Note: v.Note}
+}
 
 // currentUser retrieves the authenticated *User from the gin context.
 // It returns nil if RequireAuth did not run or the stored value is not *User.

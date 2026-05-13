@@ -177,7 +177,7 @@ func TestAdminSpotCreateImportDelete(t *testing.T) {
 	created, updated, err := svc.ImportSpots([]spot.ImportItem{
 		{Code: "M-1", Area: "1栋A", RefOwnerName: "王五五"}, // update
 		{Code: "M-2", Area: "2栋", RefOwnerName: "赵六"},   // create
-		{Code: "", Area: "x"},                             // skipped
+		{Code: "", Area: "x"}, // skipped
 	})
 	if err != nil {
 		t.Fatalf("import: %v", err)
@@ -227,4 +227,3 @@ func TestGetSpotDetail(t *testing.T) {
 		t.Fatal("expected not found")
 	}
 }
-
